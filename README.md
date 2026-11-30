@@ -307,7 +307,8 @@ An unresolved dispatched attempt cannot be replayed by reusing its confirmation 
 Replay guards also treat repository owner, repository name and organization name case variants as the same identity for named writes.
 Unresolved organization attempts from older versions conservatively block all writes to the same organization at the same origin, including different names or payloads, and return the original attempt's reconciliation command.
 Keep its private receipts until the outcome has been investigated.
-Native Windows write protection and live write commissioning remain unverified; Windows writes are refused.
+Named writes are refused on Windows because their private receipts and journal require native file protection.
+Live write commissioning remains unverified.
 
 ## Configuration
 
@@ -398,7 +399,8 @@ Those fixtures retain minimal recorded response shapes with synthetic identities
 Route classification covers all captured methods; this does not claim completion of every business workflow.
 Stock Artium support is not claimed.
 Full profile management and native Windows permission verification remain pending.
-Windows writes are refused, and Windows file SecretRefs are refused until native ACL verification is available.
+On Windows, raw writes can use env SecretRefs with argv fields or JSON on stdin, subject to the raw secret input rules above.
+File SecretRefs and protected file inputs are refused on Windows until native ACL verification is available.
 `gitea-axi capabilities` reports every command's outcome, including explicit gaps; see the [catalogue contract](docs/catalogue-contract.md) for investigated versions and pending checks.
 
 ## Development

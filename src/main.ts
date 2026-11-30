@@ -176,7 +176,7 @@ export async function main(args: string[]) {
       if (options.watch && !options.timeout) throw new CliError('USAGE', '--watch requires --timeout seconds', 2);
       positive(options.timeout, 30, 3600); positive(options.interval, 5, 60);
     }
-    let apiPath: string | undefined;
+    let apiRoute: ReturnType<typeof rawPath> | undefined;
     let method = 'GET';
     let payload: unknown;
     if (operation === 'api') {
@@ -184,7 +184,7 @@ export async function main(args: string[]) {
       method = positionals.length === 2 ? positionals[0]! : String(options.method ?? 'GET');
       if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw new CliError('USAGE', 'Use GET, POST, PUT, PATCH or DELETE', 2);
       if (positionals.length < 1 || positionals.length > 2) throw new CliError('USAGE', 'Use gitea-axi api [GET] <relative-path>', 2);
-      apiPath = rawPath(positionals.at(-1)!, method);
+      apiRoute = rawPath(positionals.at(-1)!, method);
       const fields = parsed.tokens.filter(token => token.kind === 'option' && ['field', 'raw-field'].includes(token.name));
       if (fields.length) {
         if (options.input || method === 'GET') throw new CliError('USAGE', 'Request fields require a write method and cannot combine with --input', 2);
@@ -193,7 +193,7 @@ export async function main(args: string[]) {
           if (token.kind !== 'option') continue;
           const match = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(token.value ?? '');
           if (!match || ['__proto__', 'prototype', 'constructor'].includes(match[1]!) || Object.hasOwn(body, match[1]!)) throw new CliError('USAGE', 'Choose unique key=value request fields', 2);
-          if (/secret|token|password|authorization|api.?key/i.test(match[1]!) || /\/secrets\//.test(apiPath)) throw new CliError('CONFIG_INVALID', 'Secret fields require protected --input');
+          if (apiRoute.sensitive || /secret|token|password|authorization|api.?key/i.test(match[1]!)) throw new CliError('CONFIG_INVALID', 'Secret fields require protected --input');
           const value = match[2]!;
           body[match[1]!] = token.name === 'field' && /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)$/.test(value) ? JSON.parse(value) as unknown : value;
         }
@@ -207,7 +207,10 @@ export async function main(args: string[]) {
         registerSecret(body);
         if (Buffer.byteLength(body) > 1_000_000) throw new CliError('USAGE', 'Request exceeds 1000000 bytes', 2);
         try { payload = JSON.parse(body); } catch { throw new CliError('USAGE', 'Request must be valid JSON', 2); }
-        if (/\/actions\/secrets\//.test(apiPath) && typeof object(payload).data === 'string') registerSecret(String(object(payload).data));
+        if (apiRoute.sensitive) {
+          const data = object(payload).data;
+          if (typeof data === 'string') registerSecret(data);
+        }
       }
     }
     if (options.config && (typeof options.config !== 'string' || !isAbsolute(options.config))) throw new CliError('USAGE', '--config must be absolute', 2);
@@ -226,8 +229,8 @@ export async function main(args: string[]) {
     }
     else if (searching) output = await search(client, path[1]!, positionals[0]!, options);
     else if (operation === 'write reconcile') output = await reconcile(client, positionals[0]!, json);
-    else if (operation === 'api') output = method === 'GET' ? await rawRead(client, apiPath!) :
-      { data: (await client.request(apiPath!, false, { method, payload, ...(/\/actions\/secrets\//.test(apiPath!) ? { sensitive: true } : {}) })).data };
+    else if (apiRoute) output = method === 'GET' ? await rawRead(client, apiRoute.path) :
+      { data: (await client.request(apiRoute.path, false, { method, payload, sensitive: apiRoute.sensitive })).data };
     else if (operation === 'org view') output = { organization: await read(client, '/api/v1/orgs/' + encodeURIComponent(positionals[0]!)) };
     else if (valuesCommand) {
       const scope = options.org ? '/api/v1/orgs/' + encodeURIComponent(String(options.org)) : '/api/v1/repos/' + repository(typeof options.repo === 'string' ? options.repo : undefined, identity.origin).split('/').map(encodeURIComponent).join('/');
@@ -287,7 +290,9 @@ export async function main(args: string[]) {
       }
     }
     const rendered = render(output, json);
-    if (rendered.length > maxOutputChars) throw new CliError('OUTPUT_LIMIT', 'Rendered output exceeds 100000 characters; select fewer fields or a lower --limit');
+    if (rendered.length > maxOutputChars) throw new CliError('OUTPUT_LIMIT', apiRoute && method !== 'GET' ?
+      'Gitea accepted the write but its rendered response exceeds 100000 characters. Inspect the result before retrying.' :
+      'Rendered output exceeds 100000 characters; select fewer fields or a lower --limit');
     console.log(rendered);
   } catch (error) {
     const failure = error instanceof CliError ? error : new CliError('INTERNAL_ERROR', 'Unable to read the repository');

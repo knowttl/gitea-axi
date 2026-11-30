@@ -111,7 +111,7 @@ export function validate(path: string, value: unknown): unknown {
   return value;
 }
 
-export function rawPath(input: string, method = 'GET'): string {
+export function rawPath(input: string, method = 'GET') {
   if (/^[a-z]+:/i.test(input) || input.startsWith('//') || input.includes('#')) throw new CliError('USAGE', 'Use a relative API path without traversal', 2);
   const separator = input.indexOf('?');
   const pathname = canonicalPath(separator < 0 ? input : input.slice(0, separator));
@@ -122,14 +122,16 @@ export function rawPath(input: string, method = 'GET'): string {
     if (/token|secret|password|authorization|api.?key/i.test(key)) throw new CliError('USAGE', 'Secret query fields are refused', 2);
   }
   const path = pathname === '/swagger.v1.json' ? pathname : pathname?.startsWith('/api/v1/') ? pathname : '/api/v1/' + pathname?.replace(/^\//, '');
-  if (path !== '/swagger.v1.json' && method === 'GET') routeFor(path);
-  else if (method !== 'GET') {
-    const effect = effectFor(method, path)?.effect;
-    if (effect === 'admin') throw new CliError('READ_ONLY', 'Administrative API routes are refused');
-    if (effect === 'credential') throw new CliError('READ_ONLY', 'Credential-bearing API routes are refused');
-    if (effect !== 'write') throw new CliError('READ_ONLY', 'Unclassified API route');
+  const requestPath = path + (query ? '?' + query : '');
+  if (method === 'GET') {
+    if (path !== '/swagger.v1.json') routeFor(path);
+    return { path: requestPath, sensitive: false };
   }
-  return path + (query ? '?' + query : '');
+  const route = effectFor(method, path);
+  if (route?.effect === 'admin') throw new CliError('READ_ONLY', 'Administrative API routes are refused');
+  if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Credential-bearing API routes are refused');
+  if (route?.effect !== 'write') throw new CliError('READ_ONLY', 'Unclassified API route');
+  return { path: requestPath, sensitive: ['updateRepoSecret', 'deleteRepoSecret', 'updateOrgSecret', 'deleteOrgSecret'].includes(route.operation) };
 }
 
 export async function read(client: Client, path: string, signal?: AbortSignal): Promise<unknown> {
@@ -155,7 +157,7 @@ function nextPage(headers: Headers, path: string, origin: string): string | null
   if (url.origin !== origin || url.pathname !== new URL(path, origin).pathname || url.username || url.password || url.hash) {
     throw new CliError('UNSAFE_PAGINATION', 'Pagination must stay on the selected origin and collection');
   }
-  return rawPath(url.pathname + url.search);
+  return rawPath(url.pathname + url.search).path;
 }
 
 export async function rawRead(client: Client, path: string) {

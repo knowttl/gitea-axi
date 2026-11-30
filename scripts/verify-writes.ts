@@ -28,6 +28,7 @@ const issues: Row[] = [{ ...fixture.issues[0], number: 1, id: 101, title: 'Selec
   { ...fixture.issues[0], number: 2, id: 102, title: 'Control', body: 'Untouched', state: 'open', labels: [], assignees: [] }];
 const control = structuredClone(issues[1]);
 const labels: Row[] = [{ ...fixture.label, id: 10, name: 'existing', color: 'aabbcc' }, { ...fixture.label, id: 11, name: 'keep', color: '112233' }];
+const rawCreated = { ...fixture.issues[0], id: 201, number: 1, title: 'Raw created', body: '', state: 'open', labels: [], assignees: [], milestone: null };
 const comments: Row[] = [];
 const pinned = new Set([2]);
 let applied = 0;
@@ -75,7 +76,12 @@ const server = createServer(async (request, response) => {
   } else {
     if (failComment && parts[2] === 'comments') { response.writeHead(503, { 'content-type': 'application/json' }).end('{}'); return; }
     applied++;
-    if (path === base + '/issues' && method === 'POST') {
+    if (path === '/api/v1/repos/actions/secrets/issues' && method === 'POST') {
+      data = { ...rawCreated, title: payload.title };
+      status = 201;
+    } else if (parts[0] === 'wiki' && parts[1] === 'page' && method === 'PATCH') {
+      data = { title: parts[2], content_base64: payload.content_base64, footer: parts[2] === 'Transport' ? 'x'.repeat(2_000_000) : '' };
+    } else if (path === base + '/issues' && method === 'POST') {
       data = { ...fixture.issues[0], id: 200 + applied, number: 200 + applied, title: payload.title, body: payload.body ?? '', state: 'open',
         labels: labels.filter(row => (payload.labels as number[] ?? []).includes(Number(row.id))),
         assignees: (payload.assignees as string[] ?? []).map(login => ({ id: 50, login })), milestone: payload.milestone ? fixture.milestone : null };
@@ -86,7 +92,11 @@ const server = createServer(async (request, response) => {
         comments.push(data as Row);
       } else if (parts[2] === 'labels') {
         const existing = issue.labels as Row[];
-        issue.labels = method === 'POST' ? [...new Map([...existing, ...labels.filter(row => (payload.labels as number[]).includes(Number(row.id)))].map(row => [row.id, row])).values()] : existing.filter(row => String(row.id) !== parts[3]);
+        if (method === 'DELETE') issue.labels = existing.filter(row => String(row.id) !== parts[3]);
+        else {
+          const requested = labels.filter(row => (payload.labels as number[]).includes(Number(row.id)));
+          issue.labels = method === 'PUT' ? requested : [...new Map([...existing, ...requested].map(row => [row.id, row])).values()];
+        }
         data = issue.labels;
       } else if (parts[2] === 'pin') {
         if (method === 'POST') pinned.add(Number(issue.number)); else pinned.delete(Number(issue.number));
@@ -97,6 +107,7 @@ const server = createServer(async (request, response) => {
         if (payload.assignees) issue.assignees = (payload.assignees as string[]).map(login => ({ id: 50, login }));
         if (payload.milestone) issue.milestone = fixture.milestone;
         data = issue;
+        status = 201;
       }
     } else if (parts[0] === 'labels') {
       const label = labels.find(row => String(row.id) === parts[1]);
@@ -232,28 +243,42 @@ try {
     const receiptsBefore = await readdir(receipts);
     const journal = () => readFile(join(scratch, 'gitea-axi/writes.log'), 'utf8').catch(() => 'absent');
     const journalBefore = await journal();
-    for (const [method, path, payload] of [
-      ['POST', 'issues', { title: 'Raw created' }],
-      ['PATCH', 'issues/1', { title: 'Raw edited' }],
-      ['PUT', 'issues/1/labels', { labels: [10] }],
-      ['DELETE', 'issues/2', undefined],
+    issues[0]!.labels = [labels[1]!];
+    const rawEdited = { ...structuredClone(issues[0]!), title: 'Raw edited' };
+    for (const [method, path, payload, data] of [
+      ['POST', 'repos/actions/secrets/issues', { title: 'Raw created' }, rawCreated],
+      ['PATCH', 'repos/sample/demo/issues/1', { title: 'Raw edited' }, rawEdited],
+      ['PUT', 'repos/sample/demo/issues/1/labels', { labels: [10] }, [labels[0]]],
+      ['DELETE', 'repos/sample/demo/issues/2', undefined, null],
     ] as const) {
       const input = join(scratch, 'request.json');
       if (payload) await writeFile(input, JSON.stringify(payload), { mode: 0o600 });
       const before = requests.length;
-      const output = await invoke(['api', method, 'repos/sample/demo/' + path, ...(payload ? ['--input', input] : [])]);
+      const output = await invoke(['api', method, path, ...(payload ? ['--input', input] : []), '--json']);
       expect('Raw ' + method + ' reaches the transport once with its method, path and body', requests.slice(before),
-        [{ method, path: base + '/' + path, body: payload ? JSON.stringify(payload) : '' }]);
-      expect('Raw ' + method + ' returns the vendor response without a confirmation', [output.confirmation, Object.keys(output)], [undefined, ['data']]);
+        [{ method, path: '/api/v1/' + path, body: payload ? JSON.stringify(payload) : '' }]);
+      expect('Raw ' + method + ' returns the Gitea 1.23.4 response under data', output, { data });
     }
     expect('Raw writes need no preview, confirmation, receipt or journal entry', [await readdir(receipts), await journal()], [receiptsBefore, journalBefore]);
     expect('Raw edit applied directly', issues[0]!.title, 'Raw edited');
+    expect('Raw PUT replaces the old label set', issues[0]!.labels, [labels[0]]);
     expect('Raw delete applied directly', issues.some(row => row.number === 2), false);
-    const fieldArgs = ['api', '-X', 'POST', 'repos/sample/demo/issues', '--field', 'title=Typed fields', '--raw-field', 'body=+1', '--field', 'closed=false'];
-    await invoke(fieldArgs);
+    const fieldArgs = ['api', '-X', 'POST', 'repos/sample/demo/issues?note=/actions/secrets/example', '--field', 'title=Typed fields', '--raw-field', 'body=+1', '--field', 'closed=false'];
+    expect('A query value matching a secret path leaves the issue response visible', ((await invoke(fieldArgs)).data as Row | null)?.title, 'Typed fields');
     expect('Raw repeatable typed and string fields', [issues.at(-1)!.title, issues.at(-1)!.body, issues.at(-1)!.state], ['Typed fields', '+1', 'open']);
     expect('Raw typed fields reach the transport as JSON', requests.at(-1)!.body, JSON.stringify({ title: 'Typed fields', body: '+1', closed: false }));
     expect('Secret argv field refusal', (await invoke(['api', 'PUT', 'repos/sample/demo/actions/secrets/SYNTHETIC', '--field', 'data=' + token], 1)).error.code, 'CONFIG_INVALID');
+    for (const [page, content, code] of [['Display', 90_000, 'OUTPUT_LIMIT'], ['Transport', 3, 'RESPONSE_LIMIT']] as const) {
+      const input = join(scratch, 'wiki.json');
+      const body = JSON.stringify({ content_base64: Buffer.alloc(content, 'x').toString('base64') });
+      await writeFile(input, body, { mode: 0o600 });
+      const path = 'repos/sample/demo/wiki/page/' + page;
+      const before = requests.length;
+      const { error } = await invoke(['api', 'PATCH', path, '--input', input], 1);
+      expect('Raw wiki edit exceeded ' + code + ' after one dispatch', [error.code, requests.slice(before)],
+        [code, [{ method: 'PATCH', path: '/api/v1/' + path, body }]]);
+      assert.match(error.reason, /Gitea accepted the write.*Inspect the result before retrying/);
+    }
     const comment = ['api', 'POST', 'repos/sample/demo/issues/1/comments', '--raw-field', 'body=Policy check'];
     for (const value of ['true', 'TRUE', '1', 'yes', 'on']) {
       const before = requests.length;
