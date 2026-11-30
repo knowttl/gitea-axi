@@ -80,6 +80,7 @@ const server = createServer(async (request, response) => {
       data = { ...rawCreated, title: payload.title };
       status = 201;
     } else if (parts[0] === 'wiki' && parts[1] === 'page' && method === 'PATCH') {
+      if (parts[2] === 'Malformed') { response.writeHead(200, { 'content-type': 'application/json' }).end('{'); return; }
       data = { title: parts[2], content_base64: payload.content_base64, footer: parts[2] === 'Transport' ? 'x'.repeat(2_000_000) : '' };
     } else if (path === base + '/issues' && method === 'POST') {
       data = { ...fixture.issues[0], id: 200 + applied, number: 200 + applied, title: payload.title, body: payload.body ?? '', state: 'open',
@@ -268,18 +269,29 @@ try {
     expect('Raw repeatable typed and string fields', [issues.at(-1)!.title, issues.at(-1)!.body, issues.at(-1)!.state], ['Typed fields', '+1', 'open']);
     expect('Raw typed fields reach the transport as JSON', requests.at(-1)!.body, JSON.stringify({ title: 'Typed fields', body: '+1', closed: false }));
     expect('Secret argv field refusal', (await invoke(['api', 'PUT', 'repos/sample/demo/actions/secrets/SYNTHETIC', '--field', 'data=' + token], 1)).error.code, 'CONFIG_INVALID');
-    for (const [page, content, code] of [['Display', 90_000, 'OUTPUT_LIMIT'], ['Transport', 3, 'RESPONSE_LIMIT']] as const) {
+    for (const [page, content, code] of [['Display', 90_000, 'OUTPUT_LIMIT'], ['Transport', 3, 'WRITE_OUTCOME_UNKNOWN'], ['Malformed', 3, 'WRITE_OUTCOME_UNKNOWN']] as const) {
       const input = join(scratch, 'wiki.json');
       const body = JSON.stringify({ content_base64: Buffer.alloc(content, 'x').toString('base64') });
       await writeFile(input, body, { mode: 0o600 });
       const path = 'repos/sample/demo/wiki/page/' + page;
       const before = requests.length;
       const { error } = await invoke(['api', 'PATCH', path, '--input', input], 1);
-      expect('Raw wiki edit exceeded ' + code + ' after one dispatch', [error.code, requests.slice(before)],
+      expect('Raw wiki edit ' + page + ' reports the response failure after one dispatch', [error.code, requests.slice(before)],
         [code, [{ method: 'PATCH', path: '/api/v1/' + path, body }]]);
-      assert.match(error.reason, /Gitea accepted the write.*Inspect the result before retrying/);
+      assert.match(error.reason, /Gitea accepted the write.*Inspect the result (?:with reads )?before retrying/);
     }
+    const lostTitle = 'Raw issue created before disconnect';
+    disconnect = true;
+    const lost = await invoke(['api', 'POST', 'repos/sample/demo/issues', '--raw-field', 'title=' + lostTitle], 1);
+    disconnect = false;
+    expect('Raw create without an HTTP response reports an unknown outcome', lost.error.code, 'WRITE_OUTCOME_UNKNOWN');
+    assert.match(lost.error.reason, /The write may have applied.*Inspect the result with reads before retrying/);
+    const recovered = await invoke(['api', 'GET', 'repos/sample/demo/issues', '--json']);
+    expect('Reading after a lost response finds exactly one created issue', (recovered.data as Row[]).filter(issue => issue.title === lostTitle).length, 1);
     const comment = ['api', 'POST', 'repos/sample/demo/issues/1/comments', '--raw-field', 'body=Policy check'];
+    failComment = true;
+    expect('Raw write retains its HTTP error code', (await invoke(comment, 1)).error.code, 'HTTP_ERROR');
+    failComment = false;
     for (const value of ['true', 'TRUE', '1', 'yes', 'on']) {
       const before = requests.length;
       expect('Explicit GITEA_AXI_READ_ONLY=' + value + ' refuses raw writes', (await invoke(comment, 1, { GITEA_AXI_READ_ONLY: value })).error.code, 'READ_ONLY');

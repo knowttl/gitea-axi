@@ -25,11 +25,12 @@ export class Client {
     canonicalPath(path);
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin || !path.startsWith('/') || path.startsWith('//')) throw new CliError('UNSAFE_PATH', 'Request must stay within the selected origin');
+  let response: Response | undefined;
   try {
     const form = mutation?.upload ? new FormData() : undefined;
     const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.timeoutMs, this.deadline - Date.now())));
     if (form && mutation?.upload) form.set('attachment', new Blob([Buffer.from(mutation.upload.base64, 'base64')], { type: mutation.upload.type }), mutation.upload.name);
-    const response = await fetch(url, {
+    response = await fetch(url, {
       method: mutation?.method ?? 'GET',
       ...(form ? { body: form } : mutation?.payload === undefined ? {} : { body: JSON.stringify(mutation.payload) }),
       headers: { accept: text ? 'text/plain' : 'application/json', ...(mutation && !form ? { 'content-type': 'application/json' } : {}), ...(this.token ? { authorization: 'token ' + this.token } : {}) },
@@ -48,12 +49,12 @@ export class Client {
       if (bytes > limits.responseBytes) {
         throw new CliError('RESPONSE_LIMIT', mutation && response.ok ?
           'Gitea accepted the write but its response exceeded the byte limit. Inspect the result before retrying.' :
-          'Gitea response exceeded the byte limit');
+          'Gitea response exceeded the byte limit', 1, response.ok);
       }
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks).toString('utf8');
-    if (response.ok && response.status !== 204 && !text && !(mutation && body === '') && !response.headers.get('content-type')?.includes('application/json')) throw new CliError('INVALID_RESPONSE', 'Gitea did not return JSON');
+    if (response.ok && response.status !== 204 && !text && !(mutation && body === '') && !response.headers.get('content-type')?.includes('application/json')) throw new CliError('INVALID_RESPONSE', 'Gitea did not return JSON', 1, response.ok);
     if (!response.ok) {
       let reason = '';
       if (response.headers.get('content-type')?.includes('application/json')) {
@@ -70,8 +71,8 @@ export class Client {
     return { data: response.status === 204 || mutation && body === '' ? null : text ? body : JSON.parse(body) as unknown, headers: response.headers };
   } catch (error) {
     if (error instanceof CliError) throw error;
-    if (error instanceof SyntaxError) throw new CliError('INVALID_RESPONSE', 'Gitea returned malformed JSON');
-    throw new CliError('TRANSPORT_ERROR', 'Gitea request failed (' + transportCause(error) + '); check the selected origin and connection');
+    if (error instanceof SyntaxError) throw new CliError('INVALID_RESPONSE', 'Gitea returned malformed JSON', 1, response?.ok);
+    throw new CliError('TRANSPORT_ERROR', 'Gitea request failed (' + transportCause(error) + '); check the selected origin and connection', 1, response?.ok);
   }
   }
   async get(path: string, signal?: AbortSignal): Promise<unknown> { return (await this.request(path, false, undefined, signal)).data; }

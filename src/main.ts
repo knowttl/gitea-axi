@@ -229,8 +229,18 @@ export async function main(args: string[]) {
     }
     else if (searching) output = await search(client, path[1]!, positionals[0]!, options);
     else if (operation === 'write reconcile') output = await reconcile(client, positionals[0]!, json);
-    else if (apiRoute) output = method === 'GET' ? await rawRead(client, apiRoute.path) :
-      { data: (await client.request(apiRoute.path, false, { method, payload, sensitive: apiRoute.sensitive })).data };
+    else if (apiRoute) {
+      if (method === 'GET') output = await rawRead(client, apiRoute.path);
+      else {
+        try {
+          output = { data: (await client.request(apiRoute.path, false, { method, payload, sensitive: apiRoute.sensitive })).data };
+        } catch (error) {
+          if (!(error instanceof CliError) || !['TRANSPORT_ERROR', 'RESPONSE_LIMIT', 'INVALID_RESPONSE'].includes(error.code)) throw error;
+          const outcome = error.responseAccepted ? 'Gitea accepted the write but its response could not be returned' : 'The write may have applied';
+          throw new CliError('WRITE_OUTCOME_UNKNOWN', `${outcome} (${error.code}). Inspect the result with reads before retrying.`);
+        }
+      }
+    }
     else if (operation === 'org view') output = { organization: await read(client, '/api/v1/orgs/' + encodeURIComponent(positionals[0]!)) };
     else if (valuesCommand) {
       const scope = options.org ? '/api/v1/orgs/' + encodeURIComponent(String(options.org)) : '/api/v1/repos/' + repository(typeof options.repo === 'string' ? options.repo : undefined, identity.origin).split('/').map(encodeURIComponent).join('/');
