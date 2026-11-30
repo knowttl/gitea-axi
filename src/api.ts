@@ -123,7 +123,12 @@ export function rawPath(input: string, method = 'GET'): string {
   }
   const path = pathname === '/swagger.v1.json' ? pathname : pathname?.startsWith('/api/v1/') ? pathname : '/api/v1/' + pathname?.replace(/^\//, '');
   if (path !== '/swagger.v1.json' && method === 'GET') routeFor(path);
-  else if (method !== 'GET' && !effectFor(method, path)) throw new CliError('READ_ONLY', 'Unclassified API route');
+  else if (method !== 'GET') {
+    const effect = effectFor(method, path)?.effect;
+    if (effect === 'admin') throw new CliError('READ_ONLY', 'Administrative API routes are refused');
+    if (effect === 'credential') throw new CliError('READ_ONLY', 'Credential-bearing API routes are refused');
+    if (effect !== 'write') throw new CliError('READ_ONLY', 'Unclassified API route');
+  }
   return path + (query ? '?' + query : '');
 }
 

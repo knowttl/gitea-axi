@@ -10,7 +10,7 @@ import { boundedList, issueFields, listIssues, listOptions, positive, prFields, 
 import type { Options } from './reads.js';
 import { tasks, validateTasks } from './ci.js';
 import { search, validateSearch } from './search.js';
-import { issueLabelPlan, rawWritePlan, reconcile, write } from './writes.js';
+import { issueLabelPlan, readOnly, reconcile, write } from './writes.js';
 import { readPrivateFile } from './private-file.js';
 import { pullPlan, validatePull } from './pulls.js';
 import { repositoryPlan, validateRepositoryWorkflow } from './repo-workflows.js';
@@ -200,7 +200,7 @@ export async function main(args: string[]) {
         if (Buffer.byteLength(JSON.stringify(body)) > 1_000_000) throw new CliError('USAGE', 'Request exceeds 1000000 bytes', 2);
         payload = body;
       }
-      if (method !== 'GET' && (!options['allow-write'] || process.env.GITEA_AXI_READ_ONLY && process.env.GITEA_AXI_READ_ONLY !== 'false')) throw new CliError('READ_ONLY', 'Writes require an exact operation grant and a writable policy');
+      if (method !== 'GET' && readOnly()) throw new CliError('READ_ONLY', 'GITEA_AXI_READ_ONLY refuses writes');
       if (options.input) {
         if (method === 'GET') throw new CliError('USAGE', '--input requires a write method', 2);
         const body = await input(String(options.input));
@@ -227,7 +227,7 @@ export async function main(args: string[]) {
     else if (searching) output = await search(client, path[1]!, positionals[0]!, options);
     else if (operation === 'write reconcile') output = await reconcile(client, positionals[0]!, json);
     else if (operation === 'api') output = method === 'GET' ? await rawRead(client, apiPath!) :
-      await write(client, identity, await rawWritePlan(client, method, apiPath!, payload), options);
+      { data: (await client.request(apiPath!, false, { method, payload, ...(/\/actions\/secrets\//.test(apiPath!) ? { sensitive: true } : {}) })).data };
     else if (operation === 'org view') output = { organization: await read(client, '/api/v1/orgs/' + encodeURIComponent(positionals[0]!)) };
     else if (valuesCommand) {
       const scope = options.org ? '/api/v1/orgs/' + encodeURIComponent(String(options.org)) : '/api/v1/repos/' + repository(typeof options.repo === 'string' ? options.repo : undefined, identity.origin).split('/').map(encodeURIComponent).join('/');
@@ -241,7 +241,7 @@ export async function main(args: string[]) {
       const path = options.org ? '/api/v1/orgs/' + encodeURIComponent(String(options.org)) + '/repos' : '/api/v1/repos/search';
       output = boundedList(await collect(client, path, options.org ? undefined : 'data'), positive(options.limit, 30, 1000), ['id', 'full_name', 'default_branch']);
     } else {
-      if (command.effect === 'write' && (!options['allow-write'] || process.env.GITEA_AXI_READ_ONLY && process.env.GITEA_AXI_READ_ONLY !== 'false')) throw new CliError('READ_ONLY', 'Writes require an exact operation grant and a writable policy');
+      if (command.effect === 'write' && (!options['allow-write'] || readOnly())) throw new CliError('READ_ONLY', 'Writes require an exact operation grant and a writable policy');
       const repo = repository(typeof values.repo === 'string' ? values.repo : undefined, identity.origin);
       const base = '/api/v1/repos/' + repo.split('/').map(encodeURIComponent).join('/');
       if (transferring) {

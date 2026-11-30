@@ -245,9 +245,6 @@ try {
     mode = '';
     await invoke([...createArgs, '--confirm', createPreview.confirmation], 1);
     await invoke([...createArgs, '--preview'], 1);
-    const rawReviewer = join(scratch, 'reviewer.json');
-    await writeFile(rawReviewer, JSON.stringify({ reviewers: ['new'], team_reviewers: [] }), { mode: 0o600 });
-    expect('Dependent reviewer replay guard also covers the resolved raw route', (await invoke(['api', base + '/pulls/' + partialCreated.number + '/requested_reviewers', '--method', 'POST', '--input', rawReviewer, '--allow-write', 'repoCreatePullReviewRequests', '--preview'], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     expect('Partial creation never retries either write', requests.slice(afterRejectedCreate).filter(row => row.method !== 'GET'), []);
     const reconciliation = await invoke(['write', 'reconcile', createPreview.confirmation]);
     expect('Partial creation reconciles the created PR directly', (reconciliation.observations.find(row => row.path === base + '/pulls/' + partialCreated.number)!.data as Row).id, partialCreated.id);

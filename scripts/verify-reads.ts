@@ -342,7 +342,7 @@ try {
       [base + '/branches/feature/topic', 1, 'READ_ONLY'], [base + '/commits/feature/topic/status', 1, 'READ_ONLY'],
       ['/api/v1/repos/sample/extra/demo/contents/README.md', 1, 'READ_ONLY'],
     ] as const) assert.equal((await invoke(['api', 'GET', path], exitCode, {}, false)).error.code, code);
-    assert.equal((await invoke(['api', 'POST', base + '/contents/src/main.ts', '--field', 'content=eA==', '--preview', '--allow-write', 'repoCreateFile'], 1, {}, false)).error.code, 'READ_ONLY');
+    assert.equal((await invoke(['api', 'POST', base + '/contents/src/main.ts', '--field', 'content=eA=='], 1, {}, false)).error.code, 'READ_ONLY');
     assert.equal(requests.length, beforePathRefusals);
     const before = requests.length;
     for (const path of ['user/applications/oauth2/1', 'repos/o/r/hooks/1']) {

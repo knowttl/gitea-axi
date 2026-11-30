@@ -1302,18 +1302,6 @@
           "type": "string",
           "description": "Select exactly one matching configured host:port; otherwise GH_HOST"
         },
-        "allow-write": {
-          "type": "string",
-          "description": "Comma-separated exact vendor operation IDs authorized for this workflow"
-        },
-        "preview": {
-          "type": "boolean",
-          "description": "Preview and bind this exact write without dispatch"
-        },
-        "confirm": {
-          "type": "string",
-          "description": "Execute the unchanged preview confirmation ID once"
-        },
         "method": {
           "type": "string",
           "short": "X",
