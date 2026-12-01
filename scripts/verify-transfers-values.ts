@@ -33,6 +33,7 @@ const release = { id: 10, tag_name: 'v1', target_commitish: 'main', name: 'First
 let origin = '', foreignOrigin = '', bin = '', mode = '', journal = 0, writes = 0, nextId = 50, foreignRequests = 0;
 const foreign = createServer((_request, response) => { foreignRequests++; response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(bytes); });
 const upstreamSecrets: { path: string; value: string }[] = [];
+const upstreamSecretDeletes: { path: string; body: string }[] = [];
 let expectedSecret = secret;
 const server = createServer(async (request, response) => {
   const path = new URL(request.url!, origin).pathname, method = request.method!;
@@ -63,7 +64,11 @@ const server = createServer(async (request, response) => {
     if (method === 'GET') data = name
       ? kind === 'variables' && rows.has(name) ? { name, data: rows.get(name) } : undefined
       : [...rows].map(([name, data]) => kind === 'secrets' ? { name, created_at: '2026-11-02T00:00:00Z' } : { name, data: collection!.startsWith('/api/v1/repos/') ? '' : data });
-    else if (method === 'DELETE') { rows.delete(name!); status = 204; }
+    else if (method === 'DELETE') {
+      if (kind === 'secrets') upstreamSecretDeletes.push({ path, body: body.toString('utf8') });
+      rows.delete(name!);
+      status = 204;
+    }
     else {
       const payload = JSON.parse(body.toString()) as Row;
       if (kind === 'secrets') {
@@ -250,7 +255,9 @@ try {
       expect('Listing never mutates ' + scope, writes, beforeList);
       await execute(['secret', 'delete', 'named', ...selector], deleteOp);
       expect('Exact secret deletion preserves control ' + scope, [...values.get(scope + '/actions/secrets')!.keys()], ['CONTROL', 'FILE', 'RAW']);
-      expect('Raw secret deletion with JSON null returns no data ' + scope, (await invoke(['api', 'DELETE', scope + '/actions/secrets/raw', '--input', '-'], 0, 'null')).data, null);
+      const rawDeletePath = scope + '/actions/secrets/raw';
+      expect('Raw secret deletion with JSON null returns no data ' + scope, (await invoke(['api', 'DELETE', rawDeletePath, '--input', '-'], 0, 'null')).data, null);
+      expect('Raw secret deletion forwards literal JSON null ' + scope, upstreamSecretDeletes.at(-1), { path: rawDeletePath, body: 'null' });
       expect('Raw lowercase secret deletion preserves control ' + scope, [...values.get(scope + '/actions/secrets')!.keys()], ['CONTROL', 'FILE']);
       await execute(['variable', 'set', 'value', ...selector, '--body', 'initial'], variableOps[0]);
       expect('Nonempty variable readback and control ' + scope, (await invoke(['variable', 'list', ...selector])).items, [{ name: 'CONTROL', data: 'untouched' }, { name: 'VALUE', data: 'initial' }]);

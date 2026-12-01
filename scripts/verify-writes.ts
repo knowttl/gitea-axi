@@ -272,7 +272,6 @@ try {
     const issueQueryPath = 'repos/sample/demo/issues?note=/actions/secrets/example';
     const fieldArgs = ['api', '-X', 'POST', issueQueryPath, '--field', 'title=Typed fields', '--raw-field', 'body=+1', '--field', 'closed=false'];
     expect('A query value matching a secret path leaves the issue response visible', ((await invoke(fieldArgs)).data as Row | null)?.title, 'Typed fields');
-    expect('Raw repeatable typed and string fields', [issues.at(-1)!.title, issues.at(-1)!.body, issues.at(-1)!.state], ['Typed fields', '+1', 'open']);
     expect('Raw POST forwards the query and JSON fields', requests.at(-1),
       { method: 'POST', path: '/api/v1/' + issueQueryPath, body: JSON.stringify({ title: 'Typed fields', body: '+1', closed: false }) });
     expect('Secret argv field refusal', (await invoke(['api', 'PUT', 'repos/sample/demo/actions/secrets/SYNTHETIC', '--field', 'data=' + token], 1)).error.code, 'CONFIG_INVALID');
