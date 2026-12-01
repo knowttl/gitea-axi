@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
+import { assertSupportedRuntime } from './runtime-support.ts';
 
 interface Output { server: { version: string; specification_version: string; specification_paths: number }; repository: unknown; error: { code: string } }
 interface Invocation { executable: string; argv: string[]; cwd: string }
@@ -106,8 +107,7 @@ try {
   report.runtime.packageManagerPin = pkg.packageManager;
   report.runtime.nodeMinimum = pkg.engines.node;
   report.runtime.npm = (await run(npm, ['--version'])).trim();
-  expect('Node runtime pin', process.version, 'v' + report.runtime.nodePin);
-  expect('npm runtime pin', 'npm@' + report.runtime.npm, pkg.packageManager);
+  assertSupportedRuntime({ node: process.version, npm: report.runtime.npm }, pkg.engines);
   await run(npm, ['run', 'typecheck']);
   await run(npm, ['run', 'lint']);
   await run(npm, ['run', 'build']);

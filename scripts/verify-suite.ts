@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 await import('./verify-package.ts');
+await import('./verify-runtime.ts');
 await import('./verify-git.ts');
 await import('./verify-live-reads.ts');
 
