@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/knowttl/gitea-axi/compare/gitea-axi-v0.1.4...gitea-axi-v0.1.5) (2026-12-01)
+
+
+### Features
+
+* send classified raw API writes directly ([#71](https://github.com/knowttl/gitea-axi/issues/71)) ([9cc26f8](https://github.com/knowttl/gitea-axi/commit/9cc26f805e02f84f2d2ea3b91df8f084aa1f06e4))
+
 ## [0.1.4](https://github.com/knowttl/gitea-axi/compare/gitea-axi-v0.1.3...gitea-axi-v0.1.4) (2026-11-03)
 
 
