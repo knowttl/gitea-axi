@@ -285,14 +285,17 @@ For issues that remain present, successful named writes verify identity and the 
 Pin changes verify the complete expected pin membership; deletion verifies absence of the selected identity and preservation of all remaining records.
 A mismatched or failed verification reports an unknown outcome.
 
-Raw POST, PUT, PATCH and DELETE requests are sent directly, as freely as raw reads.
-They need no `--allow-write`, profile `writes` grant, hosted operation allow-list, preview, confirmation, receipt or journal entry; only an explicitly set `GITEA_AXI_READ_ONLY` refuses them.
+Classified raw POST, PUT, PATCH and DELETE requests are sent directly.
+They need no `--allow-write`, profile `writes` grant, hosted operation allow-list, preview, confirmation, receipt or journal entry.
+Administrative, credential-bearing and unclassified routes stay refused.
+Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
 The vendor response is returned under `data`; raw secret routes discard the response body and return `data: null`.
 Raw writes are not verified by readback or reconciled after a lost response, so inspect with reads before retrying.
 Use a positional method or `-X METHOD`, repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
 Protected JSON `--input FILE` and `--input -` are alternatives to argv fields, with the same 1000000-byte bound.
 Send raw secret values through protected JSON `--input`; secret `--field data=...` and `--raw-field data=...` refuse before dispatch without echoing the value.
-Administrative and credential-bearing write routes, as well as unclassified routes, remain refused.
+Raw write bodies use JSON.
+Use named upload commands for attachments.
 Integer route parameters on named writes require canonical decimal spelling, so an issue index such as `01` is refused.
 
 The journal defaults to `$XDG_STATE_HOME/gitea-axi/writes.log`, otherwise `~/.local/state/gitea-axi/writes.log` on Linux.

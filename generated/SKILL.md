@@ -9,7 +9,10 @@ Use `npx -y @knowttl/gitea-axi capabilities` to discover compatibility gaps and 
 Use `npx -y @knowttl/gitea-axi <command> --help` for flags and owned semantics.
 Select a configured credential profile; secrets are never accepted in arguments.
 Named writes require exact operation grants, preview and a bound confirmation.
-Raw `api` writes are sent directly with no grant, preview or confirmation; only GITEA_AXI_READ_ONLY set to a true value refuses writes.
+Classified raw `api` writes need no grant, preview or confirmation.
+Administrative, credential-bearing and unclassified routes stay refused.
+Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
+Raw write bodies use JSON. Use named upload commands for attachments.
 Hook installation and updates remain compatibility gaps; hosted calls refuse configuration overrides.
 
 - `npx -y @knowttl/gitea-axi repo view --help`

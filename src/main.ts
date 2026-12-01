@@ -233,7 +233,7 @@ export async function main(args: string[]) {
       if (method === 'GET') output = await rawRead(client, apiRoute.path);
       else {
         try {
-          output = { data: (await client.request(apiRoute.path, false, { method, payload, sensitive: apiRoute.sensitive })).data };
+          output = { data: (await client.request(apiRoute.path, false, { method, payload, sensitive: apiRoute.sensitive, raw: true })).data };
         } catch (error) {
           if (!(error instanceof CliError) || !['TRANSPORT_ERROR', 'RESPONSE_LIMIT', 'INVALID_RESPONSE'].includes(error.code)) throw error;
           const outcome = error.responseAccepted ? 'Gitea accepted the write but its response could not be returned' : 'The write may have applied';

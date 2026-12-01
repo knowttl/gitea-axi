@@ -16,12 +16,27 @@ function transportCause(error: unknown): string {
   return 'connection error';
 }
 
+function httpError(response: Response, path?: string, body = ''): CliError {
+  let reason = '';
+  if (body && response.headers.get('content-type')?.includes('application/json')) {
+    try {
+      const error: unknown = JSON.parse(body);
+      if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') reason = ': ' + error.message.slice(0, 1000);
+    } catch { reason = ''; }
+  }
+  const subject = path?.split('?')[0] ?? 'Protected secret operation';
+  const retry = path ? response.headers.get('retry-after') : null;
+  const code = response.status === 401 ? 'AUTH_REQUIRED' : response.status === 403 ? 'PERMISSION_DENIED' :
+    response.status === 404 ? 'NOT_FOUND_OR_HIDDEN' : response.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR';
+  return new CliError(code, `${subject} returned HTTP ${response.status}${reason}${retry ? '; retry-after ' + retry : ''}`);
+}
+
 export class Client {
   readonly deadline: number;
   constructor(readonly origin: string, readonly token?: string, timeoutMs: number = limits.timeoutMs) {
     this.deadline = Date.now() + timeoutMs;
   }
-  async request(path: string, text = false, mutation?: { method: string; payload?: unknown; sensitive?: boolean; upload?: { name: string; type: string; base64: string } }, signal?: AbortSignal) {
+  async request(path: string, text = false, mutation?: { method: string; payload?: unknown; sensitive?: boolean; raw?: boolean; upload?: { name: string; type: string; base64: string } }, signal?: AbortSignal) {
     canonicalPath(path);
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin || !path.startsWith('/') || path.startsWith('//')) throw new CliError('UNSAFE_PATH', 'Request must stay within the selected origin');
@@ -39,7 +54,8 @@ export class Client {
     });
     if (mutation?.sensitive) {
       await response.body?.cancel();
-      if (!response.ok) throw new CliError('HTTP_ERROR', 'Protected secret operation returned HTTP ' + response.status);
+      if (!response.ok) throw mutation.raw ? httpError(response) :
+        new CliError('HTTP_ERROR', 'Protected secret operation returned HTTP ' + response.status);
       return { data: null, headers: response.headers };
     }
     const chunks: Uint8Array[] = [];
@@ -55,21 +71,12 @@ export class Client {
     }
     const body = Buffer.concat(chunks).toString('utf8');
     if (response.ok && response.status !== 204 && !text && !(mutation && body === '') && !response.headers.get('content-type')?.includes('application/json')) throw new CliError('INVALID_RESPONSE', 'Gitea did not return JSON', 1, response.ok);
-    if (!response.ok) {
-      let reason = '';
-      if (response.headers.get('content-type')?.includes('application/json')) {
-        try {
-          const error: unknown = JSON.parse(body);
-          if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') reason = ': ' + error.message.slice(0, 1000);
-        } catch { /* HTTP status remains authoritative for malformed errors. */ }
-      }
-      const retry = response.headers.get('retry-after');
-      const code = response.status === 401 ? 'AUTH_REQUIRED' : response.status === 403 ? 'PERMISSION_DENIED' :
-        response.status === 404 ? 'NOT_FOUND_OR_HIDDEN' : response.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR';
-      throw new CliError(code, `${path.split('?')[0]} returned HTTP ${response.status}${reason}${retry ? '; retry-after ' + retry : ''}`);
-    }
+    if (!response.ok) throw httpError(response, path, body);
     return { data: response.status === 204 || mutation && body === '' ? null : text ? body : JSON.parse(body) as unknown, headers: response.headers };
   } catch (error) {
+    if (mutation?.raw && response && !response.ok && (!(error instanceof CliError) || error.code === 'RESPONSE_LIMIT')) {
+      throw httpError(response, mutation.sensitive ? undefined : path);
+    }
     if (error instanceof CliError) throw error;
     if (error instanceof SyntaxError) throw new CliError('INVALID_RESPONSE', 'Gitea returned malformed JSON', 1, response?.ok);
     throw new CliError('TRANSPORT_ERROR', 'Gitea request failed (' + transportCause(error) + '); check the selected origin and connection', 1, response?.ok);

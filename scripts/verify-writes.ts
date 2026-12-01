@@ -56,7 +56,7 @@ const server = createServer(async (request, response) => {
   assert(['token ' + token, 'token ROTATED-CANARY'].includes(String(request.headers.authorization)));
   let body = '';
   for await (const chunk of request) body += String(chunk);
-  requests.push({ method, path, body });
+  requests.push({ method, path: request.url!, body });
   const payload = body ? JSON.parse(body) as Row : {};
   const parts = path.slice(base.length).split('/').filter(Boolean);
   const issue = issues.find(row => String(row.number) === parts[1]);
@@ -75,6 +75,10 @@ const server = createServer(async (request, response) => {
     else if (parts[0] === 'issues') data = issue;
   } else {
     if (failComment && parts[2] === 'comments') { response.writeHead(503, { 'content-type': 'application/json' }).end('{}'); return; }
+    if (path === base + '/wiki/page/Denied' && method === 'PATCH') {
+      response.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ message: 'x'.repeat(2_000_000) }));
+      return;
+    }
     applied++;
     if (path === '/api/v1/repos/actions/secrets/issues' && method === 'POST') {
       data = { ...rawCreated, title: payload.title };
@@ -226,8 +230,9 @@ try {
       expect('Encoded write separator refusal ' + path, (await invoke(['api', 'POST', path, '--raw-field', 'content=+1'], 1)).error.code, 'READ_ONLY');
       expect('Encoded write dispatches no HTTP request ' + path, requests.length, before);
     }
-    await invoke(['api', 'GET', 'repos/sample/demo/issues?q=space%20slash%2Fpercent%25question%3F']);
-    assertions.push('Encoded query text remains readable');
+    const encodedQueryPath = 'repos/sample/demo/issues?q=space%20slash%2Fpercent%25question%3F';
+    await invoke(['api', 'GET', encodedQueryPath]);
+    expect('Raw GET forwards encoded query text unchanged', requests.at(-1)!.path, '/api/v1/' + encodedQueryPath);
     const protectedInput = join(scratch, 'mirror.json');
     await writeFile(protectedInput, JSON.stringify({ remote_address: 'https://example.test/repo', remote_password: 'MIRROR-PASSWORD-CANARY' }), { mode: 0o600 });
     const beforeMirror = requests.length;
@@ -264,10 +269,12 @@ try {
     expect('Raw edit applied directly', issues[0]!.title, 'Raw edited');
     expect('Raw PUT replaces the old label set', issues[0]!.labels, [labels[0]]);
     expect('Raw delete applied directly', issues.some(row => row.number === 2), false);
-    const fieldArgs = ['api', '-X', 'POST', 'repos/sample/demo/issues?note=/actions/secrets/example', '--field', 'title=Typed fields', '--raw-field', 'body=+1', '--field', 'closed=false'];
+    const issueQueryPath = 'repos/sample/demo/issues?note=/actions/secrets/example';
+    const fieldArgs = ['api', '-X', 'POST', issueQueryPath, '--field', 'title=Typed fields', '--raw-field', 'body=+1', '--field', 'closed=false'];
     expect('A query value matching a secret path leaves the issue response visible', ((await invoke(fieldArgs)).data as Row | null)?.title, 'Typed fields');
     expect('Raw repeatable typed and string fields', [issues.at(-1)!.title, issues.at(-1)!.body, issues.at(-1)!.state], ['Typed fields', '+1', 'open']);
-    expect('Raw typed fields reach the transport as JSON', requests.at(-1)!.body, JSON.stringify({ title: 'Typed fields', body: '+1', closed: false }));
+    expect('Raw POST forwards the query and JSON fields', requests.at(-1),
+      { method: 'POST', path: '/api/v1/' + issueQueryPath, body: JSON.stringify({ title: 'Typed fields', body: '+1', closed: false }) });
     expect('Secret argv field refusal', (await invoke(['api', 'PUT', 'repos/sample/demo/actions/secrets/SYNTHETIC', '--field', 'data=' + token], 1)).error.code, 'CONFIG_INVALID');
     for (const [page, content, code] of [['Display', 90_000, 'OUTPUT_LIMIT'], ['Transport', 3, 'WRITE_OUTCOME_UNKNOWN'], ['Malformed', 3, 'WRITE_OUTCOME_UNKNOWN']] as const) {
       const input = join(scratch, 'wiki.json');
@@ -292,6 +299,8 @@ try {
     failComment = true;
     expect('Raw write retains its HTTP error code', (await invoke(comment, 1)).error.code, 'HTTP_ERROR');
     failComment = false;
+    const denied = await invoke(['api', 'PATCH', 'repos/sample/demo/wiki/page/Denied', '--raw-field', 'content_base64=eA=='], 1);
+    expect('Raw write preserves HTTP 403 when the error body exceeds the byte limit', denied.error.code, 'PERMISSION_DENIED');
     for (const value of ['true', 'TRUE', '1', 'yes', 'on']) {
       const before = requests.length;
       expect('Explicit GITEA_AXI_READ_ONLY=' + value + ' refuses raw writes', (await invoke(comment, 1, { GITEA_AXI_READ_ONLY: value })).error.code, 'READ_ONLY');
