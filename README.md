@@ -272,7 +272,7 @@ gitea-axi label create --repo OWNER/NAME --name bug --color ff0000 --allow-write
 ```
 
 The preview identifies the exact operations and payload without sending a mutation.
-To fit the rendered output ceiling, previews, write results and reconciliation output may summarize `preconditions`, then `observations`, then `results`, stopping as soon as the output fits.
+To fit the rendered output ceiling, named write previews, results and reconciliation output may summarize `preconditions`, then `observations`, then `results`, stopping as soon as the output fits.
 Summarized output sets `truncated: true` and lists affected fields in `truncated_fields`.
 Summaries report `summary: true` with `total_items`, `total_fields` or `total_chars`; object summaries retain numeric `id` and `number` when present.
 Summarized observations retain paths, and observations and results retain at most ten entries with their original counts in `observations_total` and `results_total`.
@@ -290,7 +290,8 @@ They need no `--allow-write`, profile `writes` grant, hosted operation allow-lis
 Administrative, credential-bearing and unclassified routes stay refused.
 Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
 The vendor response is returned under `data`; raw secret routes discard the response body and return `data: null`.
-Raw writes are not verified by readback or reconciled after a lost response, so inspect with reads before retrying.
+Raw writes have no confirmation ID or reconcile command.
+Use reads to check a raw write's outcome before retrying.
 Use a positional method or `-X METHOD`, repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
 Protected JSON `--input FILE` and `--input -` are alternatives to argv fields, with the same 1000000-byte bound.
 Send raw secret values through protected JSON `--input`; secret `--field data=...` and `--raw-field data=...` refuse before dispatch without echoing the value.
@@ -298,7 +299,9 @@ Raw write bodies use JSON.
 Use named upload commands for attachments.
 Integer route parameters on named writes require canonical decimal spelling, so an issue index such as `01` is refused.
 
-The journal defaults to `$XDG_STATE_HOME/gitea-axi/writes.log`, otherwise `~/.local/state/gitea-axi/writes.log` on Linux.
+### Named write recovery
+
+The named write journal defaults to `$XDG_STATE_HOME/gitea-axi/writes.log`, otherwise `~/.local/state/gitea-axi/writes.log` on Linux.
 `GITEA_AXI_WRITE_LOG` selects another absolute path; private confirmation receipts live beside it in `write-receipts`.
 The journal records hashes, operation identities and step states, without credentials or request bodies.
 Each attempt is persisted before dispatch.
@@ -308,7 +311,7 @@ Reconciliation performs complete metadata reads for inspection and never repeats
 If its display is summarized as described above, use targeted reads to inspect the exact identity and requested fields before authorizing another attempt.
 An unresolved dispatched attempt cannot be replayed by reusing its confirmation or obtaining another preview for the same effect.
 Replay guards also treat repository owner, repository name and organization name case variants as the same identity for named writes.
-Unresolved organization attempts from older versions conservatively block all writes to the same organization at the same origin, including different names or payloads, and return the original attempt's reconciliation command.
+Unresolved organization attempts from older versions conservatively block all named writes to the same organization at the same origin, including different names or payloads, and return the original attempt's reconciliation command.
 Keep its private receipts until the outcome has been investigated.
 Named writes are refused on Windows because their private receipts and journal require native file protection.
 Live write commissioning remains unverified.

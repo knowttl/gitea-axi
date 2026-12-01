@@ -63,9 +63,7 @@ export class Client {
     for await (const chunk of response.body ?? []) {
       bytes += chunk.byteLength;
       if (bytes > limits.responseBytes) {
-        throw new CliError('RESPONSE_LIMIT', mutation && response.ok ?
-          'Gitea accepted the write but its response exceeded the byte limit. Inspect the result before retrying.' :
-          'Gitea response exceeded the byte limit', 1, response.ok);
+        throw new CliError('RESPONSE_LIMIT', 'Gitea response exceeded the byte limit', 1, response.ok);
       }
       chunks.push(chunk);
     }

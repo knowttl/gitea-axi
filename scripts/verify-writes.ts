@@ -549,7 +549,8 @@ try {
   if (alternate.listening) await new Promise<void>((resolve, reject) => alternate.close(error => error ? reject(error) : resolve()));
   if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   const reportPath = process.env.GITEA_AXI_REPORT ?? scratch + '-report.json';
-  await writeFile(reportPath, JSON.stringify({ task, result, source, packageSha256, coverage, assertions, invocations, requests, artium }, null, 2));
+  await writeFile(reportPath, JSON.stringify({ task, result, source, packageSha256, coverage, assertions, invocations,
+    requests: requests.map(({ method, path }) => ({ method, path })), artium }, null, 2));
   console.log(task + ' ' + result + '; Artium: ' + (host ? 'verified' : 'skipped: frozen fixture not supplied') + '; report: ' + reportPath);
   await rm(scratch, { recursive: true, force: true });
 }
