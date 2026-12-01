@@ -11,7 +11,7 @@ Hosted admission refuses every stack command and local checkout option.
    An exclusive lock serializes mutations, and metadata replacements are atomic with private permissions.
    Concurrent stack changes refuse instead of automatically breaking another process's lock.
 3. Preview and confirmation bind workspace identity, metadata revision, branch tips, relevant dirty state, selected remote and API preconditions.
-   Local and API writes use the shared effect policy and secret-free journal, with explicit local operation grants alongside vendor grants.
+   Stack Git steps and API mutations use the [named write policy](../README.md#safety), with explicit local operation grants alongside vendor grants.
    Preview performs no Git, stack metadata or API mutation.
 4. Before a multi-step mutation, a pending record persists the original branch and tips and ordered step states.
    After interruption, `stack view` exposes the recorded checkpoint; inspect it alongside native Git and API state.

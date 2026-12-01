@@ -13,7 +13,7 @@ import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
 
 type Row = Record<string, unknown>;
-interface Output { confirmation: string; help: string; steps: { payload: unknown }[]; preconditions: Row[]; observations: { path: string; data: Row[] }[]; error: { code: string; reason: string }; items: Row[]; downloads: Row[]; results: Row[] }
+interface Output { confirmation: string; help: string; steps: { payload: unknown }[]; preconditions: Row[]; observations: { path: string; data: Row[] }[]; error: { code: string; reason: string }; items: Row[]; downloads: Row[]; results: Row[]; data: unknown }
 const root = fileURLToPath(new URL('../', import.meta.url));
 const task = process.argv[3]!;
 const scratch = await mkdtemp(join(tmpdir(), 'gitea-transfers-values-'));
@@ -33,6 +33,7 @@ const release = { id: 10, tag_name: 'v1', target_commitish: 'main', name: 'First
 let origin = '', foreignOrigin = '', bin = '', mode = '', journal = 0, writes = 0, nextId = 50, foreignRequests = 0;
 const foreign = createServer((_request, response) => { foreignRequests++; response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(bytes); });
 const upstreamSecrets: { path: string; value: string }[] = [];
+const upstreamSecretDeletes: { path: string; body: string }[] = [];
 let expectedSecret = secret;
 const server = createServer(async (request, response) => {
   const path = new URL(request.url!, origin).pathname, method = request.method!;
@@ -63,7 +64,11 @@ const server = createServer(async (request, response) => {
     if (method === 'GET') data = name
       ? kind === 'variables' && rows.has(name) ? { name, data: rows.get(name) } : undefined
       : [...rows].map(([name, data]) => kind === 'secrets' ? { name, created_at: '2026-11-02T00:00:00Z' } : { name, data: collection!.startsWith('/api/v1/repos/') ? '' : data });
-    else if (method === 'DELETE') { rows.delete(name!); status = 204; }
+    else if (method === 'DELETE') {
+      if (kind === 'secrets') upstreamSecretDeletes.push({ path, body: body.toString('utf8') });
+      rows.delete(name!);
+      status = 204;
+    }
     else {
       const payload = JSON.parse(body.toString()) as Row;
       if (kind === 'secrets') {
@@ -188,31 +193,26 @@ try {
       mode = '';
       const before = writes;
       expect('Named organization casing shares guard ' + kind, (await invoke([...changedCase, '--preview'], 1, kind === 'secret' ? input : undefined)).error.code, 'WRITE_OUTCOME_UNKNOWN');
-      const route = '/api/v1/orgs/TEAM/actions/' + (kind === 'secret' ? 'secrets' : 'variables') + '/CASE_GUARD';
-      expect('Raw organization casing shares guard ' + kind, (await invoke(['api', 'PUT', route, '--input', '-', '--allow-write', operation!, '--preview'], 1, JSON.stringify(kind === 'secret' ? { data: input } : { value: input }))).error.code, 'WRITE_OUTCOME_UNKNOWN');
       expect('Casing changes never redispatch ' + kind, writes, before);
       await assertNoSecret(join(scratch, 'state-' + journal));
     }
-    for (const kind of ['secret', 'variable']) for (const entry of ['named', 'raw']) {
+    for (const kind of ['secret', 'variable']) {
       journal++;
       const operation = kind === 'secret' ? 'updateOrgSecret' : 'updateOrgVariable';
       const input = kind === 'secret' ? secret : 'upgrade-value';
       const payload = kind === 'secret' ? { data: input } : { value: input };
       const route = '/api/v1/orgs/Team/actions/' + (kind === 'secret' ? 'secrets' : 'variables') + '/UPGRADE';
       values.set('/api/v1/orgs/team/actions/variables', new Map([['CONTROL', 'untouched'], ['UPGRADE', 'before']]));
-      const named = [kind, 'set', 'UPGRADE', '--org', 'Team', ...(kind === 'secret' ? ['--input', '-'] : ['--body', input]), '--allow-write', operation];
-      const raw = ['api', 'PUT', route, '--input', '-', '--allow-write', operation];
+      const args = [kind, 'set', 'UPGRADE', '--org', 'Team', ...(kind === 'secret' ? ['--input', '-'] : ['--body', input]), '--allow-write', operation];
+      const body = kind === 'secret' ? input : undefined;
       const pending = [];
-      for (const casing of ['Team', 'team', 'TEAM']) for (const args of [named, raw]) {
+      for (const casing of ['Team', 'team', 'TEAM']) {
         const argv = args.map(value => value.replace('Team', casing));
-        const body = args === raw ? JSON.stringify(payload) : kind === 'secret' ? input : undefined;
-        pending.push({ argv, body, preview: await invoke([...argv, '--preview'], 0, body) });
+        pending.push({ argv, preview: await invoke([...argv, '--preview'], 0, body) });
       }
-      const args = entry === 'named' ? named : raw;
-      const body = entry === 'raw' ? JSON.stringify(payload) : kind === 'secret' ? input : undefined;
       const preview = await invoke([...args, '--preview'], 0, body);
       mode = 'permission';
-      expect('Upgrade fixture dispatch is uncertain ' + kind + entry, (await invoke([...args, '--confirm', preview.confirmation], 1, body)).error.code, 'WRITE_OUTCOME_UNKNOWN');
+      expect('Upgrade fixture dispatch is uncertain ' + kind, (await invoke([...args, '--confirm', preview.confirmation], 1, body)).error.code, 'WRITE_OUTCOME_UNKNOWN');
       mode = '';
       const receipts = join(scratch, 'state-' + journal, 'write-receipts');
       const receiptPath = join(receipts, preview.confirmation + '.json');
@@ -230,11 +230,11 @@ try {
       await rename(join(receipts, currentGuard!), join(receipts, guard + '.attempt'));
       await writeFile(receiptPath, JSON.stringify(receipt), { mode: 0o600 });
       const before = writes;
-      for (const { argv, body, preview } of pending) {
-        expect('Legacy guard blocks preview ' + kind + entry + argv.join(' '), (await invoke([...argv, '--preview'], 1, body)).error.code, 'WRITE_OUTCOME_UNKNOWN');
-        expect('Legacy guard blocks confirmation ' + kind + entry + argv.join(' '), (await invoke([...argv, '--confirm', preview.confirmation], 1, body)).error.code, 'WRITE_OUTCOME_UNKNOWN');
+      for (const { argv, preview } of pending) {
+        expect('Legacy guard blocks preview ' + kind + argv.join(' '), (await invoke([...argv, '--preview'], 1, body)).error.code, 'WRITE_OUTCOME_UNKNOWN');
+        expect('Legacy guard blocks confirmation ' + kind + argv.join(' '), (await invoke([...argv, '--confirm', preview.confirmation], 1, body)).error.code, 'WRITE_OUTCOME_UNKNOWN');
       }
-      expect('Upgrade never redispatches ' + kind + entry, writes, before);
+      expect('Upgrade never redispatches ' + kind, writes, before);
       await assertNoSecret(join(scratch, 'state-' + journal));
     }
     values.clear(); journal++;
@@ -246,14 +246,18 @@ try {
     ] as const) {
       await execute(['secret', 'set', 'named', ...selector, '--input', '-'], secretOp, secret);
       await execute(['secret', 'set', 'file', ...selector, '--input', secretFile], secretOp);
-      await execute(['api', 'PUT', scope + '/actions/secrets/raw', '--input', '-'], secretOp, JSON.stringify({ data: secret }));
-      expect('Exact protected values and targets ' + scope, upstreamSecrets.slice(-3).map(row => ({ path: row.path, matches: row.value === secret })), ['NAMED', 'FILE', 'RAW'].map(name => ({ path: scope + '/actions/secrets/' + name, matches: true })));
+      const beforeRaw = writes;
+      expect('Raw secret write is sent without a gate and discards the response ' + scope, (await invoke(['api', 'PUT', scope + '/actions/secrets/raw', '--input', '-'], 0, JSON.stringify({ data: secret }))).data, null);
+      expect('Raw secret write dispatches once ' + scope, writes, beforeRaw + 1);
+      expect('Exact protected values and targets ' + scope, upstreamSecrets.slice(-3).map(row => ({ path: row.path, matches: row.value === secret })), ['NAMED', 'FILE', 'raw'].map(name => ({ path: scope + '/actions/secrets/' + name, matches: true })));
       const beforeList = writes;
       expect('Secret list exposes names only ' + scope, (await invoke(['secret', 'list', ...selector])).items, [{ name: 'CONTROL' }, { name: 'NAMED' }, { name: 'FILE' }, { name: 'RAW' }]);
       expect('Listing never mutates ' + scope, writes, beforeList);
       await execute(['secret', 'delete', 'named', ...selector], deleteOp);
       expect('Exact secret deletion preserves control ' + scope, [...values.get(scope + '/actions/secrets')!.keys()], ['CONTROL', 'FILE', 'RAW']);
-      await execute(['api', 'DELETE', scope + '/actions/secrets/raw'], deleteOp);
+      const rawDeletePath = scope + '/actions/secrets/raw';
+      expect('Raw secret deletion with JSON null returns no data ' + scope, (await invoke(['api', 'DELETE', rawDeletePath, '--input', '-'], 0, 'null')).data, null);
+      expect('Raw secret deletion forwards literal JSON null ' + scope, upstreamSecretDeletes.at(-1), { path: rawDeletePath, body: 'null' });
       expect('Raw lowercase secret deletion preserves control ' + scope, [...values.get(scope + '/actions/secrets')!.keys()], ['CONTROL', 'FILE']);
       await execute(['variable', 'set', 'value', ...selector, '--body', 'initial'], variableOps[0]);
       expect('Nonempty variable readback and control ' + scope, (await invoke(['variable', 'list', ...selector])).items, [{ name: 'CONTROL', data: 'untouched' }, { name: 'VALUE', data: 'initial' }]);
@@ -268,7 +272,7 @@ try {
       expect('Variable deletion preserves control ' + scope, [...values.get(scope + '/actions/variables')!], [['CONTROL', 'untouched']]);
     }
     const noDispatch = writes;
-    for (const flag of ['--field', '--raw-field']) expect('Secret argv refusal ' + flag, (await invoke(['api', 'PUT', base + '/actions/secrets/ARGV', flag, 'data=' + secret, '--preview', '--allow-write', 'updateRepoSecret'], 1)).error.code, 'CONFIG_INVALID');
+    for (const flag of ['--field', '--raw-field']) expect('Secret argv refusal ' + flag, (await invoke(['api', 'PUT', base + '/actions/secrets/ARGV', flag, 'data=' + secret], 1)).error.code, 'CONFIG_INVALID');
     expect('Argv never dispatches', writes, noDispatch);
     const argv = ['secret', 'set', 'BOUND', ...selected, '--input', '-', '--allow-write', 'updateRepoSecret'];
     const preview = await invoke([...argv, '--preview'], 0, secret);
@@ -276,7 +280,6 @@ try {
     mode = 'permission'; journal++;
     expect('Secret permission refusal cannot report success', (await execute(['secret', 'set', 'REFUSED', ...selected, '--input', '-'], 'updateRepoSecret', secret, 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     mode = '';
-    expect('Raw lowercase secret shares the attempted effect identity', (await invoke(['api', 'PUT', base + '/actions/secrets/refused', '--input', '-', '--allow-write', 'updateRepoSecret', '--preview'], 1, JSON.stringify({ data: secret }))).error.code, 'WRITE_OUTCOME_UNKNOWN');
     mode = 'wrong-value'; journal++;
     expect('Variable wrong readback cannot report success', (await execute(['variable', 'set', 'BAD', ...selected, '--body', 'expected'], 'createRepoVariable', undefined, 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     mode = 'changed-control'; journal++;
@@ -398,10 +401,8 @@ try {
         await host.invokeClient([...args, '--confirm', preview.confirmation], 0, secret);
         expect('Hosted secret exact canary', upstreamSecrets.at(-1)!.value === secret, true);
       }
-      const args = ['api', 'PUT', base + '/actions/secrets/HOST_RAW', '--input', 'request.json', '--allow-write', 'updateRepoSecret'];
       const input = { files: [{ name: 'request.json', contentBase64: Buffer.from(JSON.stringify({ data: secret })).toString('base64') }] };
-      const preview = await host.invoke([...args, '--preview'], 0, input) as Output;
-      await host.invoke([...args, '--confirm', preview.confirmation], 0, input);
+      await host.invoke(['api', 'PUT', base + '/actions/secrets/HOST_RAW', '--input', 'request.json'], 0, input);
       expect('Hosted raw protected file exact target', { path: upstreamSecrets.at(-1)!.path, matches: upstreamSecrets.at(-1)!.value === secret }, { path: base + '/actions/secrets/HOST_RAW', matches: true });
       await host.refuse(['secret', 'set', 'BAD', ...selected, '--input', '/etc/passwd', '--preview', '--allow-write', 'updateRepoSecret'], 'UNSUPPORTED_INPUT');
       const variable = ['variable', 'set', 'HOSTED', ...selected, '--body=', '--allow-write', 'createRepoVariable'];

@@ -3,7 +3,7 @@ import { constants, existsSync } from 'node:fs';
 import { mkdir, open, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
-import { canonicalPath, collect, effectFor, object, read, routeFor, validate, validatePayload } from './api.js';
+import { canonicalPath, collect, object, read, validate, validatePayload } from './api.js';
 import type { Row } from './api.js';
 import { CliError } from './error.js';
 import { readPrivateFile, writePrivateFile } from './private-file.js';
@@ -12,13 +12,13 @@ import type { Client } from './transport.js';
 import { verifyPull } from './pulls.js';
 import { verifyWorkflow } from './repo-workflows.js';
 import type { WorkflowVerification } from './repo-workflows.js';
-import { actionValues, valuePlan, verifyValue } from './action-values.js';
+import { actionValues, verifyValue } from './action-values.js';
 import { verifyUploads } from './attachments.js';
 import { controlText } from './credentials.js';
 import { writeOutput } from './output.js';
 
 export interface WriteStep { method: string; path: string; payload?: unknown; local?: string; createdPull?: true; assetParent?: number; upload?: { name: string; type: string; base64: string; sha256: string; size: number } }
-export interface WritePlan { target: string; steps: WriteStep[]; reads: string[]; preconditions: unknown; recoverLocal?: string[]; named?: boolean; wikiRename?: true; workflow?: WorkflowVerification; notes?: unknown; pull?: { expected: Row; action: string; repository: string }; sensitive?: boolean; value?: { path: string; name: string; action: string; expected?: string }; assets?: { path: string; before: Row[] } }
+export interface WritePlan { target: string; steps: WriteStep[]; reads: string[]; preconditions: unknown; recoverLocal?: string[]; named?: boolean; workflow?: WorkflowVerification; notes?: unknown; pull?: { expected: Row; action: string; repository: string }; sensitive?: boolean; value?: { path: string; name: string; action: string; expected?: string }; assets?: { path: string; before: Row[] } }
 interface Observation { path: string; data: unknown }
 interface Receipt { binding: string; origin: string; reads: string[]; states: string[]; operations: string[]; attempt: string; guardVersion?: 2; localTarget?: string; localGuards?: string[]; createdPull?: { id: number; number: number }; createdParent?: { id: number; number?: number } }
 
@@ -34,6 +34,7 @@ const directory = () => join(dirname(logPath()), 'write-receipts');
 const command = (id: string, options: Options) => controlText('gitea-axi write reconcile ' + id) +
   (options.config ? controlText(' --config ') + shell(String(options.config)) : '') + (options.profile ? controlText(' --profile ') + shell(String(options.profile)) : '') +
   (options.origin ? controlText(' --origin ') + shell(String(options.origin)) : '') + (options['allow-insecure-http'] ? controlText(' --allow-insecure-http') : '');
+export const readOnly = () => /^(?:1|true|yes|on)$/i.test(process.env.GITEA_AXI_READ_ONLY ?? '');
 function shell(value: string) { return "'" + value.replaceAll("'", "'\\''") + "'"; }
 
 async function key(root: string) {
@@ -160,7 +161,7 @@ function verifyNamed(plan: WritePlan, results: unknown[], observations: Observat
 
 export async function write(client: Client, identity: { writes?: { allowWrites: boolean; operations: string[] } | undefined }, plan: WritePlan, options: Options,
   executeLocal?: (step: WriteStep, results: unknown[], confirmation: string) => Promise<unknown>) {
-  if (process.env.GITEA_AXI_READ_ONLY !== undefined && process.env.GITEA_AXI_READ_ONLY !== 'false') throw new CliError('READ_ONLY', 'Host or native read-only policy refuses writes');
+  if (readOnly()) throw new CliError('READ_ONLY', 'GITEA_AXI_READ_ONLY refuses writes');
   if (Boolean(options.preview) === Boolean(options.confirm)) usage('Choose exactly --preview or --confirm <confirmation>');
   const localOperation = (step: WriteStep) => {
     if (!executeLocal || !/^gitea\.local\.(?:clone|checkout|revert|composite|stack\.(?:init|add|checkout|push|submit|sync|rebase|continue|abort|link|unstack|merge))$/.test(step.local ?? '')) {
@@ -304,18 +305,6 @@ export async function write(client: Client, identity: { writes?: { allowWrites: 
       const result = dispatched.local ? await executeLocal!(dispatched, results, id) :
         (await client.request(dispatched.path, false, { ...dispatched, ...(plan.sensitive ? { sensitive: true } : {}) })).data;
       results.push(result);
-      if (plan.wikiRename) {
-        const original = dispatched.path.split('?')[0]!;
-        const page = object(validate(original, result));
-        if (typeof page.sub_url !== 'string' || !page.sub_url) throw new CliError('INVALID_RESPONSE', 'Wiki rename returned no page identity');
-        // Gitea's sub_url is already escaped and may differ from the requested display title.
-        const renamed = original.slice(0, original.lastIndexOf('/') + 1) + page.sub_url;
-        const url = new URL(renamed, client.origin);
-        if (url.origin !== client.origin || url.pathname !== renamed || url.search || url.hash || routeFor(renamed).operation !== 'repoGetWikiPage') {
-          throw new CliError('INVALID_RESPONSE', 'Wiki rename returned an unsafe page identity');
-        }
-        receipt.reads = [renamed];
-      }
       if (plan.steps.some(step => step.assetParent === index)) {
         const parent = object(result);
         if (!Number.isSafeInteger(parent.id) || Number(parent.id) <= 0) throw new CliError('INVALID_RESPONSE', 'Parent creation returned no identity');
@@ -363,31 +352,6 @@ export async function write(client: Client, identity: { writes?: { allowWrites: 
     await writePrivateFile(join(root, previous + '.json'), JSON.stringify(recovered));
   }
   return writeOutput({ confirmation: id, states: receipt.states, results, observations, ...(plan.notes ? { notes: plan.notes } : {}), reconcile: command(id, options) }, Boolean(options.json));
-}
-
-export async function rawWritePlan(client: Client, method: string, path: string, payload: unknown): Promise<WritePlan> {
-  const route = validatePayload(method, path, payload);
-  if (/\/actions\/secrets\//.test(path)) {
-    const base = path.slice(0, path.lastIndexOf('/'));
-    return valuePlan(client, base, decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)), method === 'DELETE' ? 'delete' : 'set', method === 'PUT' ? String(object(payload).data) : undefined);
-  }
-  let verification = path.split('?')[0]!;
-  if (method === 'DELETE' || route.operation === 'repoMergePullRequest') verification = verification.slice(0, verification.lastIndexOf('/'));
-  while (!effectFor('GET', verification) || effectFor('GET', verification)?.effect !== 'read') {
-    verification = verification.slice(0, verification.lastIndexOf('/'));
-    if (!verification.startsWith('/api/v1/')) usage('No metadata reconciliation read is available for this route');
-  }
-  if (verification.endsWith('/issues')) verification += '?state=all&type=issues';
-  const preconditions = await observe(client, [verification]);
-  let reads = [verification];
-  const wikiRename = route.operation === 'repoEditWikiPage';
-  if (wikiRename) reads = [verification.slice(0, verification.lastIndexOf('/page/')) + '/pages'];
-  if (route.operation === 'repoEdit' && typeof object(payload).name === 'string' && object(payload).name !== '') {
-    const id = object(preconditions[0]!.data).id;
-    if (!Number.isSafeInteger(id) || Number(id) <= 0) throw new CliError('INVALID_RESPONSE', 'Repository rename requires an immutable repository identity');
-    reads = ['/api/v1/repositories/' + id];
-  }
-  return { target: path, steps: [{ method, path, ...(payload === undefined ? {} : { payload }) }], reads, preconditions, ...(wikiRename ? { wikiRename: true } : {}) };
 }
 
 const names = (value: unknown): string[] => [...new Set(Array.isArray(value) ? value.map(String) : [String(value)])];

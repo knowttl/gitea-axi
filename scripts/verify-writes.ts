@@ -15,7 +15,7 @@ import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
 
 type Row = Record<string, unknown>;
-interface Output { confirmation: string; error: { code: string; reason: string }; states: string[]; observations: { path: string; data: unknown }[]; results: Row[]; truncated?: boolean; truncated_fields?: string[]; steps?: { payload: Row }[] }
+interface Output { confirmation: string; error: { code: string; reason: string }; states: string[]; observations: { path: string; data: unknown }[]; results: Row[]; truncated?: boolean; truncated_fields?: string[]; steps?: { payload: Row }[]; data: unknown }
 const root = fileURLToPath(new URL('../', import.meta.url));
 const task = process.argv[3];
 assert(['S3.1', 'S3.2'].includes(task!), 'Select a non-empty write task');
@@ -28,11 +28,8 @@ const issues: Row[] = [{ ...fixture.issues[0], number: 1, id: 101, title: 'Selec
   { ...fixture.issues[0], number: 2, id: 102, title: 'Control', body: 'Untouched', state: 'open', labels: [], assignees: [] }];
 const control = structuredClone(issues[1]);
 const labels: Row[] = [{ ...fixture.label, id: 10, name: 'existing', color: 'aabbcc' }, { ...fixture.label, id: 11, name: 'keep', color: '112233' }];
+const rawCreated = { ...fixture.issues[0], id: 201, number: 1, title: 'Raw created', body: '', state: 'open', labels: [], assignees: [], milestone: null };
 const comments: Row[] = [];
-const wiki = new Map(['Guide', 'guide', '01'].map(title => [title, { title, sub_url: title, content_base64: '' }]));
-const wikiNames = new Map([['Renamed-guide', 'Renamed-guide.-'], ['100% Free', '100%25-Free'], ['200% Free', '200%25-Free'],
-  ['Design-notes now', 'Design-notes+now.-'], ['unnamed', 'unnamed'], ['Unsafe-traversal', 'Unsafe-traversal.-'], ['Unsafe-separator', 'Unsafe-separator.-']]);
-const repositories = new Map<number, Row>();
 const pinned = new Set([2]);
 let applied = 0;
 let disconnect = false;
@@ -47,7 +44,7 @@ let coverage: unknown;
 let source: unknown;
 let host: Awaited<ReturnType<typeof readHost>> | undefined;
 let artium: unknown = 'skipped: frozen Artium fixture not supplied';
-const requests: { method: string; path: string }[] = [];
+const requests: { method: string; path: string; body: string }[] = [];
 const assertions: string[] = [];
 const invocations: { executable: string; argv: string[]; code: number | null }[] = [];
 let renderedChars = 0;
@@ -56,27 +53,21 @@ const server = createServer(async (request, response) => {
     .replace(/\/repos\/sample\/(?:demo|other)(?=\/|$)/i, '/repos/sample/demo')
     .replace(/\/issues\/0*(\d+)(?=\/|$)/, '/issues/$1');
   const method = request.method!;
-  requests.push({ method, path });
   assert(['token ' + token, 'token ROTATED-CANARY'].includes(String(request.headers.authorization)));
   let body = '';
   for await (const chunk of request) body += String(chunk);
+  requests.push({ method, path: request.url!, body });
   const payload = body ? JSON.parse(body) as Row : {};
   const parts = path.slice(base.length).split('/').filter(Boolean);
   const issue = issues.find(row => String(row.number) === parts[1]);
-  const repository = [...repositories.values()].find(row => path === '/api/v1/repos/' + row.full_name);
-  const pageName = new URL(request.url!, origin).pathname.split('/wiki/page/')[1];
   let data: unknown;
   let status = 200;
   if (method === 'GET') {
     if (path === '/api/v1/version') data = { version: '1.23.4' };
     else if (path === '/swagger.v1.json') data = { info: { version: '1.23.4' }, paths: { '/version': {} } };
     else if (path === base) data = { id: 10, full_name: 'sample/demo', default_branch: 'main' };
-    else if (repository) data = repository;
-    else if (/^\/api\/v1\/repositories\/\d+$/.test(path)) data = repositories.get(Number(path.split('/').at(-1)));
     else if (path === base + '/labels') data = labels;
     else if (path === base + '/milestones') data = [fixture.milestone];
-    else if (parts[0] === 'wiki' && parts[1] === 'page') data = wiki.get(pageName!);
-    else if (path === base + '/wiki/pages') data = [...wiki.values()];
     else if (path === base + '/issues/pinned') data = issues.filter(row => pinned.has(Number(row.number)));
     else if (parts[0] === 'issues' && parts[2] === 'comments') data = comments.filter(row => row.issue === Number(parts[1]));
     else if (parts[0] === 'issues' && parts[2] === 'labels') data = issue?.labels;
@@ -84,26 +75,33 @@ const server = createServer(async (request, response) => {
     else if (parts[0] === 'issues') data = issue;
   } else {
     if (failComment && parts[2] === 'comments') { response.writeHead(503, { 'content-type': 'application/json' }).end('{}'); return; }
+    if (path === base + '/wiki/page/Denied' && method === 'PATCH') {
+      response.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ message: 'x'.repeat(2_000_000) }));
+      return;
+    }
     applied++;
-    if (repository && method === 'PATCH') {
-      repository.full_name = 'sample/' + payload.name; data = repository;
+    if (path === '/api/v1/repos/actions/secrets/issues' && method === 'POST') {
+      data = { ...rawCreated, title: payload.title };
+      status = 201;
+    } else if (parts[0] === 'wiki' && parts[1] === 'page' && method === 'PATCH') {
+      if (parts[2] === 'Malformed') { response.writeHead(200, { 'content-type': 'application/json' }).end('{'); return; }
+      data = { title: parts[2], content_base64: payload.content_base64, footer: parts[2] === 'Transport' ? 'x'.repeat(2_000_000) : '' };
     } else if (path === base + '/issues' && method === 'POST') {
       data = { ...fixture.issues[0], id: 200 + applied, number: 200 + applied, title: payload.title, body: payload.body ?? '', state: 'open',
         labels: labels.filter(row => (payload.labels as number[] ?? []).includes(Number(row.id))),
         assignees: (payload.assignees as string[] ?? []).map(login => ({ id: 50, login })), milestone: payload.milestone ? fixture.milestone : null };
       issues.push(data as Row);
-    } else if (parts[0] === 'wiki' && parts[1] === 'page') {
-      const title = String(payload.title ?? wiki.get(pageName!)!.title) || 'unnamed';
-      const sub_url = wikiNames.get(title) ?? pageName!;
-      const page = { title, sub_url, content_base64: String(payload.content_base64) };
-      wiki.delete(pageName!); wiki.set(sub_url, page); data = page;
     } else if (parts[0] === 'issues' && issue) {
       if (parts[2] === 'comments') {
         data = { id: 500 + applied, body: payload.body, user: { id: 1, login: 'synthetic' }, issue: issue.number };
         comments.push(data as Row);
       } else if (parts[2] === 'labels') {
         const existing = issue.labels as Row[];
-        issue.labels = method === 'POST' ? [...new Map([...existing, ...labels.filter(row => (payload.labels as number[]).includes(Number(row.id)))].map(row => [row.id, row])).values()] : existing.filter(row => String(row.id) !== parts[3]);
+        if (method === 'DELETE') issue.labels = existing.filter(row => String(row.id) !== parts[3]);
+        else {
+          const requested = labels.filter(row => (payload.labels as number[]).includes(Number(row.id)));
+          issue.labels = method === 'PUT' ? requested : [...new Map([...existing, ...requested].map(row => [row.id, row])).values()];
+        }
         data = issue.labels;
       } else if (parts[2] === 'pin') {
         if (method === 'POST') pinned.add(Number(issue.number)); else pinned.delete(Number(issue.number));
@@ -114,6 +112,7 @@ const server = createServer(async (request, response) => {
         if (payload.assignees) issue.assignees = (payload.assignees as string[]).map(login => ({ id: 50, login }));
         if (payload.milestone) issue.milestone = fixture.milestone;
         data = issue;
+        status = 201;
       }
     } else if (parts[0] === 'labels') {
       const label = labels.find(row => String(row.id) === parts[1]);
@@ -216,7 +215,8 @@ try {
     const before = applied;
     const denyCases = [
       ['api', 'GET', 'repos/sample/demo/actions/runners/registration-token'],
-      ['api', 'POST', 'unclassified', '--allow-write', 'anything', '--preview'],
+      ['api', 'POST', 'unclassified'],
+      ['api', 'POST', 'admin/users', '--raw-field', 'username=synthetic'],
       ['issue', 'create', ...selected, '--title', 'Denied', '--preview'],
     ];
     for (const args of denyCases) expect('Read-only refusal ' + args.join(' '), (await invoke(args, 1)).error.code, 'READ_ONLY');
@@ -227,36 +227,102 @@ try {
     expect('Encoded route refusal dispatches no HTTP request', requests.length, beforeEncoded);
     for (const path of ['repos/sample/demo/issues/comments%2F123/reactions', 'repos/sample/demo/issues/comments%5c123/reactions']) {
       const before = requests.length;
-      expect('Encoded write separator refusal ' + path, (await invoke(['api', 'POST', path, '--raw-field', 'content=+1', '--allow-write', 'issuePostIssueReaction', '--preview'], 1)).error.code, 'READ_ONLY');
+      expect('Encoded write separator refusal ' + path, (await invoke(['api', 'POST', path, '--raw-field', 'content=+1'], 1)).error.code, 'READ_ONLY');
       expect('Encoded write dispatches no HTTP request ' + path, requests.length, before);
     }
-    await invoke(['api', 'GET', 'repos/sample/demo/issues?q=space%20slash%2Fpercent%25question%3F']);
-    assertions.push('Encoded query text remains readable');
+    const encodedQueryPath = 'repos/sample/demo/issues?q=space%20slash%2Fpercent%25question%3F';
+    await invoke(['api', 'GET', encodedQueryPath]);
+    expect('Raw GET forwards encoded query text unchanged', requests.at(-1)!.path, '/api/v1/' + encodedQueryPath);
     const protectedInput = join(scratch, 'mirror.json');
     await writeFile(protectedInput, JSON.stringify({ remote_address: 'https://example.test/repo', remote_password: 'MIRROR-PASSWORD-CANARY' }), { mode: 0o600 });
     const beforeMirror = requests.length;
-    const refusedMirror = await invoke(['api', 'POST', 'repos/sample/demo/push_mirrors', '--input', protectedInput, '--allow-write', 'repoAddPushMirror', '--preview'], 1);
-    expect('Credential request schema refuses business preview', refusedMirror.error.code, 'READ_ONLY');
+    const refusedMirror = await invoke(['api', 'POST', 'repos/sample/demo/push_mirrors', '--input', protectedInput], 1);
+    expect('Credential route class refuses raw write', refusedMirror.error.code, 'READ_ONLY');
     assert(!JSON.stringify(refusedMirror).includes('MIRROR-PASSWORD-CANARY'));
-    expect('Credential schema refusal precedes HTTP dispatch', requests.length, beforeMirror);
-    for (const [method, path, payload, operation] of [
-      ['POST', 'issues', { title: 'Raw created' }, 'issueCreateIssue'],
-      ['PATCH', 'issues/1', { title: 'Raw edited' }, 'issueEditIssue'],
-      ['PUT', 'issues/1/labels', { labels: [10] }, 'issueReplaceLabels'],
-      ['DELETE', 'issues/2', undefined, 'issueDelete'],
+    expect('Credential route refusal precedes HTTP dispatch', requests.length, beforeMirror);
+    for (const flags of [['--preview'], ['--confirm', '00000000-0000-4000-8000-000000000000'], ['--allow-write', 'issueCreateIssue']]) {
+      const before = requests.length;
+      expect('Raw writes take no gate flag ' + flags[0], (await invoke(['api', 'POST', 'repos/sample/demo/issues', '--raw-field', 'title=Never sent', ...flags], 2)).error.code, 'USAGE');
+      expect('Rejected gate flag dispatches no HTTP request ' + flags[0], requests.length, before);
+    }
+    const receipts = join(scratch, 'gitea-axi/write-receipts');
+    const receiptsBefore = await readdir(receipts);
+    const journal = () => readFile(join(scratch, 'gitea-axi/writes.log'), 'utf8').catch(() => 'absent');
+    const journalBefore = await journal();
+    issues[0]!.labels = [labels[1]!];
+    const rawEdited = { ...structuredClone(issues[0]!), title: 'Raw edited' };
+    for (const [method, path, payload, data] of [
+      ['POST', 'repos/actions/secrets/issues', { title: 'Raw created' }, rawCreated],
+      ['PATCH', 'repos/sample/demo/issues/1', { title: 'Raw edited' }, rawEdited],
+      ['PUT', 'repos/sample/demo/issues/1/labels', { labels: [10] }, [labels[0]]],
+      ['DELETE', 'repos/sample/demo/issues/2', undefined, null],
     ] as const) {
       const input = join(scratch, 'request.json');
       if (payload) await writeFile(input, JSON.stringify(payload), { mode: 0o600 });
-      const args = ['api', method, 'repos/sample/demo/' + path, '--allow-write', operation, ...(payload ? ['--input', input] : [])];
-      const p = await invoke([...args, '--preview']);
-      await invoke([...args, '--confirm', p.confirmation]);
-      assertions.push('Raw ' + method + ' uses shared confirmation');
+      const before = requests.length;
+      const output = await invoke(['api', method, path, ...(payload ? ['--input', input] : []), '--json']);
+      expect('Raw ' + method + ' reaches the transport once with its method, path and body', requests.slice(before),
+        [{ method, path: '/api/v1/' + path, body: payload ? JSON.stringify(payload) : '' }]);
+      expect('Raw ' + method + ' returns the Gitea 1.23.4 response under data', output, { data });
     }
-    const fieldArgs = ['api', '-X', 'POST', 'repos/sample/demo/issues', '--field', 'title=Typed fields', '--raw-field', 'body=+1', '--field', 'closed=false', '--allow-write', 'issueCreateIssue'];
-    const fieldPreview = await invoke([...fieldArgs, '--preview']);
-    await invoke([...fieldArgs, '--confirm', fieldPreview.confirmation]);
-    expect('Raw repeatable typed and string fields', [issues.at(-1)!.title, issues.at(-1)!.body, issues.at(-1)!.state], ['Typed fields', '+1', 'open']);
+    expect('Raw writes need no preview, confirmation, receipt or journal entry', [await readdir(receipts), await journal()], [receiptsBefore, journalBefore]);
+    expect('Raw edit applied directly', issues[0]!.title, 'Raw edited');
+    expect('Raw PUT replaces the old label set', issues[0]!.labels, [labels[0]]);
+    expect('Raw delete applied directly', issues.some(row => row.number === 2), false);
+    const issueQueryPath = 'repos/sample/demo/issues?note=/actions/secrets/example';
+    const fieldArgs = ['api', '-X', 'POST', issueQueryPath, '--field', 'title=Typed fields', '--raw-field', 'body=+1', '--field', 'closed=false'];
+    expect('A query value matching a secret path leaves the issue response visible', ((await invoke(fieldArgs)).data as Row | null)?.title, 'Typed fields');
+    expect('Raw POST forwards the query and JSON fields', requests.at(-1),
+      { method: 'POST', path: '/api/v1/' + issueQueryPath, body: JSON.stringify({ title: 'Typed fields', body: '+1', closed: false }) });
     expect('Secret argv field refusal', (await invoke(['api', 'PUT', 'repos/sample/demo/actions/secrets/SYNTHETIC', '--field', 'data=' + token], 1)).error.code, 'CONFIG_INVALID');
+    for (const [page, content, code] of [['Display', 90_000, 'OUTPUT_LIMIT'], ['Transport', 3, 'WRITE_OUTCOME_UNKNOWN'], ['Malformed', 3, 'WRITE_OUTCOME_UNKNOWN']] as const) {
+      const input = join(scratch, 'wiki.json');
+      const body = JSON.stringify({ content_base64: Buffer.alloc(content, 'x').toString('base64') });
+      await writeFile(input, body, { mode: 0o600 });
+      const path = 'repos/sample/demo/wiki/page/' + page;
+      const before = requests.length;
+      const { error } = await invoke(['api', 'PATCH', path, '--input', input], 1);
+      expect('Raw wiki edit ' + page + ' reports the response failure after one dispatch', [error.code, requests.slice(before)],
+        [code, [{ method: 'PATCH', path: '/api/v1/' + path, body }]]);
+      assert.match(error.reason, /Gitea accepted the write.*Inspect the result (?:with reads )?before retrying/);
+    }
+    const lostTitle = 'Raw issue created before disconnect';
+    disconnect = true;
+    const lost = await invoke(['api', 'POST', 'repos/sample/demo/issues', '--raw-field', 'title=' + lostTitle], 1);
+    disconnect = false;
+    expect('Raw create without an HTTP response reports an unknown outcome', lost.error.code, 'WRITE_OUTCOME_UNKNOWN');
+    assert.match(lost.error.reason, /The write may have applied.*Inspect the result with reads before retrying/);
+    const recovered = await invoke(['api', 'GET', 'repos/sample/demo/issues', '--json']);
+    expect('Reading after a lost response finds exactly one created issue', (recovered.data as Row[]).filter(issue => issue.title === lostTitle).length, 1);
+    const comment = ['api', 'POST', 'repos/sample/demo/issues/1/comments', '--raw-field', 'body=Policy check'];
+    failComment = true;
+    expect('Raw write retains its HTTP error code', (await invoke(comment, 1)).error.code, 'HTTP_ERROR');
+    failComment = false;
+    const denied = await invoke(['api', 'PATCH', 'repos/sample/demo/wiki/page/Denied', '--raw-field', 'content_base64=eA=='], 1);
+    expect('Raw write preserves HTTP 403 when the error body exceeds the byte limit', denied.error.code, 'PERMISSION_DENIED');
+    for (const value of ['true', 'TRUE', '1', 'yes', 'on']) {
+      const before = requests.length;
+      expect('Explicit GITEA_AXI_READ_ONLY=' + value + ' refuses raw writes', (await invoke(comment, 1, { GITEA_AXI_READ_ONLY: value })).error.code, 'READ_ONLY');
+      expect('Read-only refusal dispatches no HTTP request ' + value, requests.length, before);
+    }
+    expect('Explicit read-only still allows raw reads', (await invoke(['api', 'GET', 'version'], 0, { GITEA_AXI_READ_ONLY: 'true' })).data, { version: '1.23.4' });
+    for (const [name, extra] of [
+      ['unset read-only', {}], ['empty read-only', { GITEA_AXI_READ_ONLY: '' }], ['false read-only', { GITEA_AXI_READ_ONLY: 'false' }],
+      ['zero read-only', { GITEA_AXI_READ_ONLY: '0' }], ['hosted operation allow-list', { GITEA_AXI_HOST_WRITE_OPERATIONS: 'issueCreateLabel' }],
+    ] as const) {
+      const before = comments.length;
+      await invoke(comment, 0, extra);
+      expect('Raw write is sent with ' + name, comments.length, before + 1);
+    }
+    for (const [name, extra] of [['false', 'false'], ['zero', '0'], ['empty', '']] as const) {
+      const named = ['issue', 'comment', '1', ...selected, '--body', 'Named ' + name, '--allow-write', 'issueCreateComment'];
+      const preview = await invoke([...named, '--preview'], 0, { GITEA_AXI_READ_ONLY: extra });
+      await invoke([...named, '--confirm', preview.confirmation], 0, { GITEA_AXI_READ_ONLY: extra });
+      expect('Named write is not read-only when GITEA_AXI_READ_ONLY is ' + name, comments.filter(row => row.body === 'Named ' + name).length, 1);
+    }
+    expect('Named write keeps its grant without --allow-write', (await invoke(['issue', 'comment', '1', ...selected, '--body', 'Ungranted', '--preview'], 1)).error.code, 'READ_ONLY');
+    expect('Named write keeps the hosted operation allow-list', (await invoke(['issue', 'comment', '1', ...selected, '--body', 'Hosted', '--allow-write', 'issueCreateComment', '--preview'], 1, { GITEA_AXI_HOST_WRITE_OPERATIONS: 'issueCreateLabel' })).error.code, 'READ_ONLY');
+    expect('Named write keeps preview or confirmation', (await invoke(['issue', 'comment', '1', ...selected, '--body', 'Unbound', '--allow-write', 'issueCreateComment'], 2)).error.code, 'USAGE');
     disconnect = true;
     const uncertain = ['issue', 'create', ...selected, '--title', 'Applied once', '--allow-write', 'issueCreateIssue'];
     const p = await invoke([...uncertain, '--preview']);
@@ -266,17 +332,12 @@ try {
     const count = issues.length;
     await invoke([...uncertain, '--confirm', p.confirmation], 1);
     await invoke([...uncertain, '--preview'], 1);
-    expect('Raw API cannot bypass a named uncertain effect', (await invoke(['api', 'POST', 'repos/sample/demo/issues', '--raw-field', 'title=Applied once', '--allow-write', 'issueCreateIssue', '--preview'], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
-    for (const path of ['repos/sample/%64emo/issues', 'repos/sample/demo/issues?state=all', 'repos/sample/%64emo/issues?b=2&a=1', 'repos/SAMPLE/DEMO/issues', 'repos/Sample/demo/issues', 'repos/sample/DEMO/issues']) {
-      expect('Equivalent raw target cannot replay ' + path, (await invoke(['api', 'POST', path, '--raw-field', 'title=Applied once', '--allow-write', 'issueCreateIssue', '--preview'], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
-    }
     expect('Named repository case cannot replay an uncertain create', (await invoke(['issue', 'create', '--repo', 'SAMPLE/DEMO', '--title', 'Applied once', '--allow-write', 'issueCreateIssue', '--preview'], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     expect('Unknown create is never repeated', issues.length, count);
-    const upperCreate = ['api', 'POST', 'repos/SAMPLE/DEMO/issues', '--raw-field', 'title=Uppercase applied once', '--allow-write', 'issueCreateIssue'];
+    const upperCreate = ['issue', 'create', '--repo', 'SAMPLE/DEMO', '--title', 'Uppercase applied once', '--allow-write', 'issueCreateIssue'];
     const upperPreview = await invoke([...upperCreate, '--preview']);
-    expect('Uppercase raw create applies before disconnect', (await invoke([...upperCreate, '--confirm', upperPreview.confirmation], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
+    expect('Uppercase named create applies before disconnect', (await invoke([...upperCreate, '--confirm', upperPreview.confirmation], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     const upperCount = issues.length;
-    expect('Lowercase raw create cannot replay uppercase attempt', (await invoke(upperCreate.map(value => value === 'repos/SAMPLE/DEMO/issues' ? 'repos/sample/demo/issues' : value).concat('--preview'), 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     expect('Lowercase named create cannot replay uppercase attempt', (await invoke(['issue', 'create', ...selected, '--title', 'Uppercase applied once', '--allow-write', 'issueCreateIssue', '--preview'], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     expect('Uppercase attempt remains exactly once', issues.length, upperCount);
     disconnect = false;
@@ -301,98 +362,9 @@ try {
     expect('Comment applies before disconnect', (await invoke([...disconnectedComment, '--confirm', disconnectedPreview.confirmation], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     disconnect = false;
     const beforeAliases = applied;
-    for (const number of ['01', '001', '+1', '%2B1']) {
-      expect('Noncanonical issue index cannot replay ' + number, (await invoke(['api', 'POST', 'repos/SAMPLE/DEMO/issues/' + number + '/comments', '--raw-field', 'body=Disconnected comment', '--allow-write', 'issueCreateComment', '--preview'], 2)).error.code, 'USAGE');
-    }
-    expect('Canonical case alias cannot replay a comment', (await invoke(['api', 'POST', 'repos/SAMPLE/DEMO/issues/1/comments', '--raw-field', 'body=Disconnected comment', '--allow-write', 'issueCreateComment', '--preview'], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
+    expect('Named repository case alias cannot replay a comment', (await invoke(['issue', 'comment', '1', '--repo', 'SAMPLE/DEMO', '--body', 'Disconnected comment', '--allow-write', 'issueCreateComment', '--preview'], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
     expect('Comment aliases dispatch no duplicate effect', applied, beforeAliases);
     expect('Disconnected comment remains exactly once', comments.filter(row => row.body === 'Disconnected comment').length, 1);
-    for (const [method, path, grant] of [
-      ['PATCH', 'issues/01', 'issueEditIssue'], ['POST', 'issues/01/labels', 'issueAddLabel'],
-      ['DELETE', 'issues/1/labels/010', 'issueRemoveLabel'], ['POST', 'issues/01/pin', 'pinIssue'],
-      ['PATCH', 'labels/010', 'issueEditLabel'], ['DELETE', 'issues/01', 'issueDelete'],
-      ['POST', 'pulls/01/merge', 'repoMergePullRequest'],
-    ] as const) {
-      const before = requests.length;
-      expect('Noncanonical integer refusal ' + path, (await invoke(['api', method, 'repos/sample/demo/' + path, '--allow-write', grant, '--preview'], 2)).error.code, 'USAGE');
-      expect('Integer refusal precedes HTTP dispatch ' + path, requests.length, before);
-    }
-    const wikiArgs = ['api', 'PATCH', 'repos/SAMPLE/DEMO/wiki/page/Guide', '--raw-field', 'content_base64=Ym9keQ==', '--allow-write', 'repoEditWikiPage'];
-    const wikiPreview = await invoke([...wikiArgs, '--preview']);
-    disconnect = true;
-    expect('Case-sensitive page write applies before disconnect', (await invoke([...wikiArgs, '--confirm', wikiPreview.confirmation], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
-    disconnect = false;
-    for (const page of ['guide', '01']) {
-      const args = wikiArgs.map(value => value === 'repos/SAMPLE/DEMO/wiki/page/Guide' ? 'repos/sample/demo/wiki/page/' + page : value);
-      const preview = await invoke([...args, '--preview']);
-      await invoke([...args, '--confirm', preview.confirmation]);
-      expect('String path identity remains distinct ' + page, wiki.get(page)!.content_base64, 'Ym9keQ==');
-    }
-    for (const [index, lost] of [false, true].entries()) {
-      const oldName = 'sample/rename-source-' + index, newName = 'sample/renamed-' + index, id = 900 + index;
-      repositories.set(id, { id, full_name: oldName, default_branch: 'main' });
-      const args = ['api', 'PATCH', 'repos/' + oldName, '--raw-field', 'name=renamed-' + index, '--allow-write', 'repoEdit'];
-      const preview = await invoke([...args, '--preview']);
-      const receiptPath = join(scratch, 'gitea-axi/write-receipts', preview.confirmation + '.json');
-      const before = JSON.parse(await readFile(receiptPath, 'utf8')) as { attempt: string; binding: string };
-      disconnect = lost;
-      const output = await invoke([...args, '--confirm', preview.confirmation], lost ? 1 : 0);
-      disconnect = false;
-      expect('Raw repository rename outcome ' + index, output.error?.code ?? 'completed', lost ? 'WRITE_OUTCOME_UNKNOWN' : 'completed');
-      expect('Repository old address disappears ' + index, (await invoke(['api', 'GET', 'repos/' + oldName], 1)).error.code, 'NOT_FOUND_OR_HIDDEN');
-      const effects = applied;
-      const reconciled = await invoke(['write', 'reconcile', preview.confirmation]);
-      expect('Repository rename reconciles stable resulting identity ' + index,
-        [reconciled.observations[0]!.path, (reconciled.observations[0]!.data as Row).id, (reconciled.observations[0]!.data as Row).full_name], ['/api/v1/repositories/' + id, id, newName]);
-      const after = JSON.parse(await readFile(receiptPath, 'utf8')) as { attempt: string; binding: string };
-      expect('Repository rename preserves attempted-effect identity ' + index, [after.attempt, after.binding, applied], [before.attempt, before.binding, effects]);
-      const journal = (await readFile(join(scratch, 'gitea-axi/writes.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as Row);
-      expect('Repository rename retains original dispatch journal ' + index, journal.find(row => row.confirmation === preview.confirmation)?.attempt, before.attempt);
-    }
-    for (const [index, scenario] of [
-      { title: 'Renamed-guide', result: 'Renamed-guide', sub_url: 'Renamed-guide.-', lost: false, suffix: '/wiki/page/Renamed-guide.-' },
-      { title: '100% Free', result: '100% Free', sub_url: '100%25-Free', lost: true, suffix: '/wiki/pages' },
-      { title: '200% Free', result: '200% Free', sub_url: '200%25-Free', lost: false, suffix: '/wiki/page/200%25-Free' },
-      { title: 'Design-notes now', result: 'Design-notes now', sub_url: 'Design-notes+now.-', lost: false, suffix: '/wiki/page/Design-notes+now.-' },
-      { title: '', result: 'unnamed', sub_url: 'unnamed', lost: false, suffix: '/wiki/page/unnamed' },
-    ].entries()) {
-      const old = 'RenameSource' + index;
-      wiki.set(old, { title: old, sub_url: old, content_base64: '' });
-      const args = ['api', 'PATCH', 'repos/sample/demo/wiki/page/' + old, '--raw-field', 'title=' + scenario.title,
-        '--raw-field', 'content_base64=cmVuYW1lZA==', '--allow-write', 'repoEditWikiPage'];
-      const preview = await invoke([...args, '--preview']);
-      const receiptPath = join(scratch, 'gitea-axi/write-receipts', preview.confirmation + '.json');
-      const before = JSON.parse(await readFile(receiptPath, 'utf8')) as { attempt: string; binding: string };
-      disconnect = scenario.lost;
-      const output = await invoke([...args, '--confirm', preview.confirmation], scenario.lost ? 1 : 0);
-      disconnect = false;
-      expect('Raw wiki rename outcome ' + index, output.error?.code ?? 'completed', scenario.lost ? 'WRITE_OUTCOME_UNKNOWN' : 'completed');
-      expect('Wiki old address disappears ' + index, (await invoke(['api', 'GET', 'repos/sample/demo/wiki/page/' + old], 1)).error.code, 'NOT_FOUND_OR_HIDDEN');
-      const effects = applied;
-      const reconciled = await invoke(['write', 'reconcile', preview.confirmation]);
-      const pages = reconciled.observations.flatMap(row => Array.isArray(row.data) ? row.data as Row[] : [row.data as Row]);
-      expect('Wiki rename reconciles resulting identity ' + index,
-        [reconciled.observations[0]!.path, pages.find(page => page.sub_url === scenario.sub_url)?.title], [base + scenario.suffix, scenario.result]);
-      const after = JSON.parse(await readFile(receiptPath, 'utf8')) as { attempt: string; binding: string };
-      expect('Wiki rename preserves attempted-effect identity ' + index, [after.attempt, after.binding, applied], [before.attempt, before.binding, effects]);
-      const journal = (await readFile(join(scratch, 'gitea-axi/writes.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as Row);
-      expect('Wiki rename retains original dispatch journal ' + index, journal.find(row => row.confirmation === preview.confirmation)?.attempt, before.attempt);
-    }
-    for (const [index, scenario] of [
-      { title: 'Unsafe-traversal', actual: 'Unsafe-traversal.-', sub_url: '%2e%2e' },
-      { title: 'Unsafe-separator', actual: 'Unsafe-separator.-', sub_url: 'part%2Fpage' },
-    ].entries()) {
-      const old = 'UnsafeSource' + index;
-      wiki.set(old, { title: old, sub_url: old, content_base64: '' });
-      const unsafeArgs = ['api', 'PATCH', 'repos/sample/demo/wiki/page/' + old, '--raw-field', 'title=' + scenario.title, '--raw-field', 'content_base64=cmVuYW1lZA==', '--allow-write', 'repoEditWikiPage'];
-      const unsafePreview = await invoke([...unsafeArgs, '--preview']);
-      corruptWrite = () => { wiki.get(scenario.actual)!.sub_url = scenario.sub_url; };
-      const beforeUnsafe = requests.length;
-      expect('Unsafe renamed identity preserves uncertain outcome ' + index, (await invoke([...unsafeArgs, '--confirm', unsafePreview.confirmation], 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
-      corruptWrite = undefined;
-      expect('Unsafe renamed identity is not followed ' + index, requests.slice(beforeUnsafe).filter(row => [base + '/wiki', base + '/wiki/page/part/page'].includes(row.path)), []);
-      expect('Unsafe reply preserves bounded reconciliation fallback ' + index, (await invoke(['write', 'reconcile', unsafePreview.confirmation])).observations[0]!.path, base + '/wiki/pages');
-    }
     const originalIssues = structuredClone(issues);
     const literalOutput = await run(process.execPath, [bin, 'issue', 'create', ...selected, '--title', 'Literal format flag data', '--body', '--json', '--allow-write', 'issueCreateIssue', '--preview'], env, 0, scratch);
     assert.throws(() => JSON.parse(literalOutput), SyntaxError, 'Payload data does not enable JSON output');
@@ -576,7 +548,8 @@ try {
   if (alternate.listening) await new Promise<void>((resolve, reject) => alternate.close(error => error ? reject(error) : resolve()));
   if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   const reportPath = process.env.GITEA_AXI_REPORT ?? scratch + '-report.json';
-  await writeFile(reportPath, JSON.stringify({ task, result, source, packageSha256, coverage, assertions, invocations, requests, artium }, null, 2));
+  await writeFile(reportPath, JSON.stringify({ task, result, source, packageSha256, coverage, assertions, invocations,
+    requests: requests.map(({ method, path }) => ({ method, path })), artium }, null, 2));
   console.log(task + ' ' + result + '; Artium: ' + (host ? 'verified' : 'skipped: frozen fixture not supplied') + '; report: ' + reportPath);
   await rm(scratch, { recursive: true, force: true });
 }

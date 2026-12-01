@@ -8,7 +8,11 @@ description: Read Gitea repository context and perform explicitly authorized rep
 Use `npx -y @knowttl/gitea-axi capabilities` to discover compatibility gaps and retained baseline IDs.
 Use `npx -y @knowttl/gitea-axi <command> --help` for flags and owned semantics.
 Select a configured credential profile; secrets are never accepted in arguments.
-Writes require exact operation grants, preview and a bound confirmation.
+Named writes require exact operation grants, preview and a bound confirmation.
+Classified raw `api` writes need no grant, preview or confirmation.
+Administrative, credential-bearing and unclassified routes stay refused.
+Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
+Raw write bodies use JSON. Use named upload commands for attachments.
 Hook installation and updates remain compatibility gaps; hosted calls refuse configuration overrides.
 
 - `npx -y @knowttl/gitea-axi repo view --help`

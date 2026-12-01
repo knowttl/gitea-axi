@@ -1,6 +1,6 @@
 # gitea-axi
 
-Agent-facing Gitea CLI with private credential profiles, read-only by default.
+Agent-facing Gitea CLI with private credential profiles, gated named writes and an open raw API passthrough.
 
 [Why](#why-this-exists) · [Quickstart](#quickstart) · [Commands](#commands) · [Safety](#safety) · [Configuration](#configuration) · [Limitations](#limitations) · [Development](#development) · [License](#license)
 
@@ -9,7 +9,8 @@ Agent-facing Gitea CLI with private credential profiles, read-only by default.
 Agents need bounded, predictable output and explicit write controls instead of guessed API calls and unbounded responses.
 gitea-axi offers a bounded repository dashboard, detailed reads, Actions task summaries, bounded search, repository, release, issue, label and pull request mutations, and classified raw API requests.
 Output defaults to compact TOON, with optional JSON and structured errors.
-Reads are bounded, and writes require an exact operation grant, a preview and a matching confirmation.
+Reads are bounded, and named writes require an exact operation grant, a preview and a matching confirmation.
+Raw `api` writes are sent directly, like raw reads.
 See [Limitations](#limitations) for verification scope.
 
 ## Quickstart
@@ -237,7 +238,7 @@ No matches is an explicit error; partial transfers identify completed attachment
 ### Secrets and variables
 
 `secret list|set|delete` and `variable list|set|delete` select a repository with `--repo OWNER/NAME` or an organization with `--org NAME`.
-Set and delete take one name, normalized to uppercase for repository and organization operations, including raw secret writes; environment scopes are unsupported.
+Set and delete take one name, normalized to uppercase for repository and organization operations; environment scopes are unsupported.
 `secret set NAME --input -` reads the exact value from protected stdin; `--input FILE` uses an owned mode 0600 file, bounded to 1000000 bytes.
 Secret values are write-only: previews omit them, mutation response bodies are discarded, and verification reads name metadata only.
 Secret listing returns names without invented timestamps; a successful set confirms name existence, not independently commissioned value consumption.
@@ -256,10 +257,11 @@ These notes do not claim Gitea's native release-note generation or GitHub format
 
 ## Safety
 
-Writes are disabled unless `--allow-write` names every exact vendor operation needed by the command.
+Named write commands are disabled unless `--allow-write` names every exact vendor operation needed by the command.
 A profile's optional `writes` object can narrow this grant with `allowWrites` and an `operations` array.
-When set, `GITEA_AXI_READ_ONLY` refuses writes unless its value is exactly `false`.
-A hosted operation allow-list and read-only policy always take precedence over command-line grants.
+A hosted operation allow-list in `GITEA_AXI_HOST_WRITE_OPERATIONS` also takes precedence over command-line grants for named writes.
+`GITEA_AXI_READ_ONLY` is an explicit opt-in: set to `true`, `1`, `yes` or `on` in any case, it refuses every write, named or raw, standalone or hosted.
+When it is unset or has any other value, it refuses nothing.
 Preview and confirm the same arguments:
 
 ```sh
@@ -270,7 +272,7 @@ gitea-axi label create --repo OWNER/NAME --name bug --color ff0000 --allow-write
 ```
 
 The preview identifies the exact operations and payload without sending a mutation.
-To fit the rendered output ceiling, previews, write results and reconciliation output may summarize `preconditions`, then `observations`, then `results`, stopping as soon as the output fits.
+To fit the rendered output ceiling, named write previews, results and reconciliation output may summarize `preconditions`, then `observations`, then `results`, stopping as soon as the output fits.
 Summarized output sets `truncated: true` and lists affected fields in `truncated_fields`.
 Summaries report `summary: true` with `total_items`, `total_fields` or `total_chars`; object summaries retain numeric `id` and `number` when present.
 Summarized observations retain paths, and observations and results retain at most ten entries with their original counts in `observations_total` and `results_total`.
@@ -282,16 +284,29 @@ Organization casing must match the preview exactly.
 For issues that remain present, successful named writes verify identity and the expected final title, body, assignees, labels, milestone and state through fresh reads.
 Pin changes verify the complete expected pin membership; deletion verifies absence of the selected identity and preservation of all remaining records.
 A mismatched or failed verification reports an unknown outcome.
+Integer route parameters on named writes require canonical decimal spelling, so an issue index such as `01` is refused.
 
-Raw POST, PUT, PATCH and DELETE requests use this same policy and journal.
-Use a positional method or `-X METHOD`, repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
-Protected JSON `--input FILE` and `--input -` are alternatives to argv fields, with the same 1000000-byte bound.
-Raw secret PUT requests require protected JSON `--input` containing only a string `data` field.
-Secret `--field data=...` and `--raw-field data=...` refuse before dispatch without echoing the value.
-Other credential-bearing routes remain refused.
-Integer route parameters on writes require canonical decimal spelling, so an issue index such as `01` is refused.
+### Raw API writes
 
-The journal defaults to `$XDG_STATE_HOME/gitea-axi/writes.log`, otherwise `~/.local/state/gitea-axi/writes.log` on Linux.
+Use `api METHOD <relative-path>` or `api -X METHOD <relative-path>` with `POST`, `PUT`, `PATCH` or `DELETE`.
+The CLI sends routes classified as writes directly to Gitea, subject to `GITEA_AXI_READ_ONLY`.
+Raw writes require no profile `writes` grant, hosted operation allow-list, receipt or journal entry.
+Using `--allow-write`, `--preview` or `--confirm` with `api` exits with code 2 before any request.
+Routes classified as administrative or credential-bearing, unclassified routes, traversal, encoded route separators and secret query fields are refused.
+For a JSON body, use repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
+Use protected JSON `--input FILE` or `--input -` as an alternative to argv fields.
+Both input forms are bounded to 1000000 bytes.
+Send raw secret values through protected JSON `--input`.
+Raw secret routes refuse argv fields before dispatch without echoing the value.
+Use named upload commands for attachments.
+The result contains the vendor's JSON response under `data`.
+An empty response or a discarded secret response yields `data: null`.
+Raw writes have no automatic readback or reconciliation command.
+Use reads to check a raw write's outcome before retrying, including after `WRITE_OUTCOME_UNKNOWN` or `OUTPUT_LIMIT`.
+
+### Named write recovery
+
+The named write journal defaults to `$XDG_STATE_HOME/gitea-axi/writes.log`, otherwise `~/.local/state/gitea-axi/writes.log` on Linux.
 `GITEA_AXI_WRITE_LOG` selects another absolute path; private confirmation receipts live beside it in `write-receipts`.
 The journal records hashes, operation identities and step states, without credentials or request bodies.
 Each attempt is persisted before dispatch.
@@ -299,14 +314,12 @@ API timeouts, interrupted requests and partial failures return `WRITE_OUTCOME_UN
 Dispatched local Git failures retain their specific error code and include reconciliation information; stack recovery follows the [metadata and recovery contract](docs/local-stack-contract.md).
 Reconciliation performs complete metadata reads for inspection and never repeats a mutation.
 If its display is summarized as described above, use targeted reads to inspect the exact identity and requested fields before authorizing another attempt.
-Raw repository edits with a nonempty `name` verify and reconcile through the repository's immutable ID, so a rename does not depend on the old URL.
-Raw wiki edits use the returned escaped `sub_url` for verification and reconciliation; if the response is lost or its page identity is unusable, reconciliation reads the bounded wiki page list instead.
-These read targets preserve the original confirmation binding and attempted-effect identity.
 An unresolved dispatched attempt cannot be replayed by reusing its confirmation or obtaining another preview for the same effect.
-Replay guards also treat repository owner, repository name and organization name case variants as the same identity for named and raw writes.
-Unresolved organization attempts from older versions conservatively block all writes to the same organization at the same origin, including different names or payloads, and return the original attempt's reconciliation command.
+Replay guards also treat repository owner, repository name and organization name case variants as the same identity for named writes.
+Unresolved organization attempts from older versions conservatively block all named writes to the same organization at the same origin, including different names or payloads, and return the original attempt's reconciliation command.
 Keep its private receipts until the outcome has been investigated.
-Native Windows write protection and live write commissioning remain unverified; Windows writes are refused.
+Named writes are refused on Windows because their private receipts and journal require native file protection.
+Live write commissioning remains unverified.
 
 ## Configuration
 
@@ -397,7 +410,8 @@ Those fixtures retain minimal recorded response shapes with synthetic identities
 Route classification covers all captured methods; this does not claim completion of every business workflow.
 Stock Artium support is not claimed.
 Full profile management and native Windows permission verification remain pending.
-Windows writes are refused, and Windows file SecretRefs are refused until native ACL verification is available.
+On Windows, raw writes can use env SecretRefs with argv fields or JSON on stdin, subject to the raw secret input rules above.
+Protected file inputs are refused on Windows until native ACL verification is available.
 `gitea-axi capabilities` reports every command's outcome, including explicit gaps; see the [catalogue contract](docs/catalogue-contract.md) for investigated versions and pending checks.
 
 ## Development
@@ -441,6 +455,7 @@ The fixture must admit item positionals, raw GET paths and the declared read fla
 The S3 and S4 drivers use the same fixture selectors for opt-in hosted write journeys through the real local client, server, credential writer and runner.
 They report an explicit skip reason when the fixture is absent.
 The S4.2 and S4.3 journeys additionally require admission for managed uploads, protected inputs and dedicated authenticated artifact transfers.
+The hosted S4.3 raw secret case sends the write directly and requires the Artium boundary change that separates raw API policy from `GITEA_AXI_READ_ONLY` injection.
 Ordinary hosted download calls and arbitrary host file paths remain refused.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution rules.
 
