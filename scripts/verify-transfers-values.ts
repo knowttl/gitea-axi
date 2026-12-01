@@ -250,7 +250,7 @@ try {
       expect('Listing never mutates ' + scope, writes, beforeList);
       await execute(['secret', 'delete', 'named', ...selector], deleteOp);
       expect('Exact secret deletion preserves control ' + scope, [...values.get(scope + '/actions/secrets')!.keys()], ['CONTROL', 'FILE', 'RAW']);
-      await invoke(['api', 'DELETE', scope + '/actions/secrets/raw']);
+      expect('Raw secret deletion with JSON null returns no data ' + scope, (await invoke(['api', 'DELETE', scope + '/actions/secrets/raw', '--input', '-'], 0, 'null')).data, null);
       expect('Raw lowercase secret deletion preserves control ' + scope, [...values.get(scope + '/actions/secrets')!.keys()], ['CONTROL', 'FILE']);
       await execute(['variable', 'set', 'value', ...selector, '--body', 'initial'], variableOps[0]);
       expect('Nonempty variable readback and control ' + scope, (await invoke(['variable', 'list', ...selector])).items, [{ name: 'CONTROL', data: 'untouched' }, { name: 'VALUE', data: 'initial' }]);

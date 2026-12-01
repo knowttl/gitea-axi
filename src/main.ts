@@ -207,9 +207,8 @@ export async function main(args: string[]) {
         registerSecret(body);
         if (Buffer.byteLength(body) > 1_000_000) throw new CliError('USAGE', 'Request exceeds 1000000 bytes', 2);
         try { payload = JSON.parse(body); } catch { throw new CliError('USAGE', 'Request must be valid JSON', 2); }
-        if (apiRoute.sensitive) {
-          const data = object(payload).data;
-          if (typeof data === 'string') registerSecret(data);
+        if (apiRoute.sensitive && payload !== null && typeof payload === 'object' && 'data' in payload && typeof payload.data === 'string') {
+          registerSecret(payload.data);
         }
       }
     }

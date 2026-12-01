@@ -290,6 +290,7 @@ They need no `--allow-write`, profile `writes` grant, hosted operation allow-lis
 Administrative, credential-bearing and unclassified routes stay refused.
 Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
 The vendor response is returned under `data`; raw secret routes discard the response body and return `data: null`.
+Raw writes are not verified by readback.
 Raw writes have no confirmation ID or reconcile command.
 Use reads to check a raw write's outcome before retrying.
 Use a positional method or `-X METHOD`, repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
