@@ -284,21 +284,25 @@ Organization casing must match the preview exactly.
 For issues that remain present, successful named writes verify identity and the expected final title, body, assignees, labels, milestone and state through fresh reads.
 Pin changes verify the complete expected pin membership; deletion verifies absence of the selected identity and preservation of all remaining records.
 A mismatched or failed verification reports an unknown outcome.
-
-Classified raw POST, PUT, PATCH and DELETE requests are sent directly.
-They need no `--allow-write`, profile `writes` grant, hosted operation allow-list, preview, confirmation, receipt or journal entry.
-Administrative, credential-bearing and unclassified routes stay refused.
-Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
-The vendor response is returned under `data`; raw secret routes discard the response body and return `data: null`.
-Raw writes are not verified by readback.
-Raw writes have no confirmation ID or reconcile command.
-Use reads to check a raw write's outcome before retrying.
-Use a positional method or `-X METHOD`, repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
-Protected JSON `--input FILE` and `--input -` are alternatives to argv fields, with the same 1000000-byte bound.
-Send raw secret values through protected JSON `--input`; secret `--field data=...` and `--raw-field data=...` refuse before dispatch without echoing the value.
-Raw write bodies use JSON.
-Use named upload commands for attachments.
 Integer route parameters on named writes require canonical decimal spelling, so an issue index such as `01` is refused.
+
+### Raw API writes
+
+Use `api METHOD <relative-path>` or `api -X METHOD <relative-path>` with `POST`, `PUT`, `PATCH` or `DELETE`.
+The CLI sends routes classified as writes directly to Gitea, subject to `GITEA_AXI_READ_ONLY`.
+Raw writes require no profile `writes` grant, hosted operation allow-list, receipt or journal entry.
+Using `--allow-write`, `--preview` or `--confirm` with `api` exits with code 2 before any request.
+Routes classified as administrative or credential-bearing, unclassified routes, traversal, encoded route separators and secret query fields are refused.
+For a JSON body, use repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
+Use protected JSON `--input FILE` or `--input -` as an alternative to argv fields.
+Both input forms are bounded to 1000000 bytes.
+Send raw secret values through protected JSON `--input`.
+Raw secret routes refuse argv fields before dispatch without echoing the value.
+Use named upload commands for attachments.
+The result contains the vendor's JSON response under `data`.
+An empty response or a discarded secret response yields `data: null`.
+Raw writes have no automatic readback or reconciliation command.
+Use reads to check a raw write's outcome before retrying, including after `WRITE_OUTCOME_UNKNOWN` or `OUTPUT_LIMIT`.
 
 ### Named write recovery
 
@@ -407,7 +411,7 @@ Route classification covers all captured methods; this does not claim completion
 Stock Artium support is not claimed.
 Full profile management and native Windows permission verification remain pending.
 On Windows, raw writes can use env SecretRefs with argv fields or JSON on stdin, subject to the raw secret input rules above.
-File SecretRefs and protected file inputs are refused on Windows until native ACL verification is available.
+Protected file inputs are refused on Windows until native ACL verification is available.
 `gitea-axi capabilities` reports every command's outcome, including explicit gaps; see the [catalogue contract](docs/catalogue-contract.md) for investigated versions and pending checks.
 
 ## Development
@@ -451,6 +455,7 @@ The fixture must admit item positionals, raw GET paths and the declared read fla
 The S3 and S4 drivers use the same fixture selectors for opt-in hosted write journeys through the real local client, server, credential writer and runner.
 They report an explicit skip reason when the fixture is absent.
 The S4.2 and S4.3 journeys additionally require admission for managed uploads, protected inputs and dedicated authenticated artifact transfers.
+The hosted S4.3 raw secret case sends the write directly and requires the Artium boundary change that separates raw API policy from `GITEA_AXI_READ_ONLY` injection.
 Ordinary hosted download calls and arbitrary host file paths remain refused.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution rules.
 
