@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { planSelectiveTests } from './selective-plan.ts';
 
 assert.deepEqual(planSelectiveTests([]), { mode: 'no-changes', files: [] });
@@ -78,4 +83,73 @@ const mixedShared = planSelectiveTests(['src/search.ts', 'package-lock.json']);
 assert.equal(mixedShared.mode, 'full');
 assert.deepEqual(mixedShared.reasons, ['shared file: package-lock.json']);
 
-console.log('Selective test plan verification passed');
+const testSelectiveScript = fileURLToPath(new URL('test-selective.ts', import.meta.url));
+const denyNetworkScript = fileURLToPath(new URL('deny-network.ts', import.meta.url));
+const scratch = await mkdtemp(join(tmpdir(), 'gitea selective space '));
+
+function runGit(args: readonly string[], cwd: string): void {
+  const result = spawnSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      SystemRoot: process.env.SystemRoot,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+    },
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+}
+
+function runSelectiveDryRun(cwd: string): string {
+  const result = spawnSync(process.execPath, [testSelectiveScript, '--base', 'main', '--dry-run'], {
+    cwd,
+    encoding: 'utf8',
+  });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return result.stdout;
+}
+
+try {
+  const repo = join(scratch, 'repo with spaces');
+  await mkdir(join(repo, 'src'), { recursive: true });
+  await mkdir(join(repo, 'docs'), { recursive: true });
+  await writeFile(join(repo, 'src', 'search.ts'), 'export const search = 1;\n');
+  await writeFile(join(repo, 'package-lock.json'), '{"name":"demo","lockfileVersion":3}\n');
+  await writeFile(join(repo, 'docs', 'keep.md'), 'keep\n');
+  runGit(['init', '--initial-branch=main'], repo);
+  runGit(['add', '.'], repo);
+  runGit(['-c', 'user.name=Synthetic', '-c', 'user.email=synthetic@example.invalid', 'commit', '-m', 'Initial'], repo);
+  runGit(['checkout', '-b', 'topic'], repo);
+
+  runGit(['mv', 'src/search.ts', 'docs/moved-search.md'], repo);
+  const movedLeafOutput = runSelectiveDryRun(repo);
+  assert.match(movedLeafOutput, /tasks=\[S5\.2\]/, movedLeafOutput);
+  assert.match(movedLeafOutput, /src\/search\.ts/, movedLeafOutput);
+  assert.doesNotMatch(movedLeafOutput, /docs-only/, movedLeafOutput);
+
+  runGit(['reset', '--hard', 'main'], repo);
+  runGit(['mv', 'package-lock.json', 'docs/moved-lock.md'], repo);
+  const movedSharedOutput = runSelectiveDryRun(repo);
+  assert.match(movedSharedOutput, /falling back to full suite/, movedSharedOutput);
+  assert.match(movedSharedOutput, /shared file: package-lock\.json/, movedSharedOutput);
+
+  const spacedDeny = join(scratch, 'deny-network.ts');
+  await copyFile(denyNetworkScript, spacedDeny);
+  const preloadUrl = pathToFileURL(spacedDeny).href;
+  assert(preloadUrl.includes('%20'), 'Expected percent-encoded space in file URL');
+  const preloadCheck = spawnSync(process.execPath, ['-e', 'console.log("ok")'], {
+    cwd: scratch,
+    encoding: 'utf8',
+    env: { ...process.env, NODE_OPTIONS: '--import=' + preloadUrl },
+  });
+  if (preloadCheck.error) throw preloadCheck.error;
+  assert.equal(preloadCheck.status, 0, preloadCheck.stdout + preloadCheck.stderr);
+  assert.equal(preloadCheck.stdout.trim(), 'ok');
+
+  console.log('Selective test plan verification passed');
+} finally {
+  await rm(scratch, { recursive: true, force: true });
+}
