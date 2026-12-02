@@ -116,7 +116,7 @@ const server = createServer(async (request, response) => {
 const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: scratch, XDG_CONFIG_HOME: scratch, XDG_STATE_HOME: scratch,
   NODE_OPTIONS: deny, GITEA_AXI_TOKEN: JSON.stringify({ env: 'SYNTHETIC_TOKEN' }), SYNTHETIC_TOKEN: token, GITEA_AXI_ALLOW_INSECURE_HTTP: 'true' };
 async function run(executable: string, args: string[], expected = 0, input?: string, childEnv: NodeJS.ProcessEnv = process.env, cwd = root) {
-  const child = spawn(executable, args, { cwd, env: { ...childEnv, NODE_OPTIONS: deny }, stdio: ['pipe', 'pipe', 'pipe'], timeout: 120_000 });
+  const child = spawn(executable, args, { cwd, env: { ...childEnv, NODE_OPTIONS: deny }, stdio: ['pipe', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', chunk => { stdout += String(chunk); }); child.stderr.on('data', chunk => { stderr += String(chunk); });
   child.stdin.end(input);

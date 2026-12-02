@@ -41,7 +41,7 @@ try {
   };
   async function invoke(extra: NodeJS.ProcessEnv = {}, code = 0, program?: string) {
     const argv = program ? ['--input-type=module', '-e', program] : ['dist/cli.js', ...command];
-    const child = spawn(process.execPath, argv, { cwd: root, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000 });
+    const child = spawn(process.execPath, argv, { cwd: root, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });

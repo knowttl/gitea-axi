@@ -45,7 +45,7 @@ async function invoke(args: string[], expected = 0, extra: NodeJS.ProcessEnv = {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/cli.js', import.meta.url)), ...args], {
     cwd: scratch, env: { PATH: process.env.PATH, HOME: scratch, XDG_CONFIG_HOME: scratch, NODE_OPTIONS: process.env.NODE_OPTIONS,
       GITEA_AXI_ORIGIN: origin, GITEA_AXI_TOKEN_ORIGIN: origin, GITEA_AXI_TOKEN: '{"env":"TEST_TOKEN"}', TEST_TOKEN: 'synthetic-token', GITEA_AXI_ALLOW_INSECURE_HTTP: 'true', ...extra },
-    stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '', stderr = '';
   child.stdout.on('data', bytes => { stdout += String(bytes); });

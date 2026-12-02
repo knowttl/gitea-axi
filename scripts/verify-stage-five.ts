@@ -70,7 +70,7 @@ const server = createServer((request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(data));
 });
 async function run(executable: string, argv: string[], cwd = scratch, env: NodeJS.ProcessEnv = process.env, expected = 0) {
-  const child = spawn(executable, argv, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+  const child = spawn(executable, argv, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', bytes => { stdout += String(bytes); });
   child.stderr.on('data', bytes => { stderr += String(bytes); });

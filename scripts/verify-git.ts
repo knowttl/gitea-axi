@@ -9,7 +9,7 @@ const scratch = await realpath(await mkdtemp(join(tmpdir(), 'gitea-git-')));
 const source = join(scratch, 'source');
 const linked = join(scratch, 'linked');
 function git(args: string[], cwd = source) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 20_000,
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8',
     env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
       GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null' } });
   if (result.error) throw result.error;

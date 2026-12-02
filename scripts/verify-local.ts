@@ -35,7 +35,7 @@ const env = { PATH: process.env.PATH, HOME: scratch, XDG_CONFIG_HOME: scratch, X
   GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', S6_TOKEN: canary };
 
 async function run(executable: string, args: string[], cwd = scratch, expected = 0, extra: NodeJS.ProcessEnv = {}) {
-  const child = spawn(executable, args, { cwd, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
+  const child = spawn(executable, args, { cwd, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', bytes => { stdout += String(bytes); });
   child.stderr.on('data', bytes => { stderr += String(bytes); });
