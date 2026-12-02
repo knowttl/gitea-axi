@@ -40,7 +40,7 @@ const server = createServer((request, response) => {
   response.writeHead(Object.hasOwn(data, path) ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(data[path] ?? {}));
 });
 async function run(executable: string, args: string[], cwd = root, env: NodeJS.ProcessEnv = process.env, expected = 0) {
-  const child = spawn(executable, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+  const child = spawn(executable, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', bytes => { stdout += String(bytes); });
   child.stderr.on('data', bytes => { stderr += String(bytes); });

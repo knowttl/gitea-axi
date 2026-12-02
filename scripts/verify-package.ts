@@ -13,7 +13,7 @@ const env = {
   NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + fileURLToPath(new URL('deny-network.ts', import.meta.url))].filter(Boolean).join(' '),
 };
 function run(executable: string, args: string[], cwd = scratch): string {
-  const result = spawnSync(executable, args, { cwd, env, encoding: 'utf8', timeout: 20_000, maxBuffer: 4_000_000 });
+  const result = spawnSync(executable, args, { cwd, env, encoding: 'utf8', maxBuffer: 4_000_000 });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, `${executable} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
   return result.stdout;

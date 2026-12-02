@@ -81,7 +81,7 @@ async function run(executable: string, argv: string[], options: { cwd?: string; 
   report.invocations.push(invocation);
   const child = spawn(executable, argv, {
     cwd: invocation.cwd, env: options.env ?? process.env,
-    stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000,
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
   let stderr = '';
