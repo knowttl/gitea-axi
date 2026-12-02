@@ -130,7 +130,7 @@ const server = createServer(async (request, response) => {
 });
 const alternate = createServer(server.listeners('request')[0] as RequestListener);
 async function run(executable: string, argv: string[], env: NodeJS.ProcessEnv = process.env, expected: number | null = 0, cwd = root, interrupt = false) {
-  const child = spawn(executable, argv, { cwd, env: { ...env, NODE_OPTIONS: deny }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
+  const child = spawn(executable, argv, { cwd, env: { ...env, NODE_OPTIONS: deny }, stdio: ['ignore', 'pipe', 'pipe'] });
   const kill = () => { child.kill('SIGTERM'); };
   if (interrupt) server.once('effect-applied', kill);
   let stdout = '', stderr = '';

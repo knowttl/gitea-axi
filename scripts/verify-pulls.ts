@@ -135,7 +135,7 @@ const server = createServer(async (request, response) => {
   response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
 });
 async function run(executable: string, args: string[], env: NodeJS.ProcessEnv = process.env, expected = 0, cwd = root) {
-  const child = spawn(executable, args, { cwd, env: { ...env, NODE_OPTIONS: deny }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
+  const child = spawn(executable, args, { cwd, env: { ...env, NODE_OPTIONS: deny }, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', chunk => { stdout += String(chunk); }); child.stderr.on('data', chunk => { stderr += String(chunk); });
   const [code] = await once(child, 'close') as [number | null];

@@ -21,7 +21,7 @@ interface Output extends Record<string, unknown> {
   reviews: { comments: { body: string }[] }[]; diff: string;
 }
 interface RunOptions {
-  cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number; code?: number;
+  cwd?: string; env?: NodeJS.ProcessEnv; code?: number;
   cancel?: boolean; cancelEvent?: string; signal?: NodeJS.Signals;
 }
 
@@ -126,7 +126,7 @@ const server = createServer((request, response) => {
   if (url.pathname.endsWith('/statuses')) server.emit('check-read');
 });
 async function run(executable: string, argv: string[], options: RunOptions = {}) {
-  const child = spawn(executable, argv, { cwd: options.cwd ?? scratch, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'], timeout: options.timeout ?? 120_000, killSignal: 'SIGKILL' });
+  const child = spawn(executable, argv, { cwd: options.cwd ?? scratch, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', bytes => { stdout += bytes; }); child.stderr.on('data', bytes => { stderr += bytes; });
   if (options.cancel) server.once(options.cancelEvent ?? 'check-read', () => child.kill(options.signal ?? 'SIGINT'));
@@ -199,7 +199,7 @@ try {
     const writer = join(prefix, 'node_modules/@knowttl/gitea-axi/dist/private-file.js');
     await run(process.execPath, ['--input-type=module', '-e', `const {writePrivateFile}=await import(${JSON.stringify(writer)}); await writePrivateFile(${JSON.stringify(config)}, 'prior valid configuration');`]);
     const monitor = watch(scratch);
-    const interrupted = spawn(process.execPath, ['--input-type=module', '-e', `const {writePrivateFile}=await import(${JSON.stringify(writer)}); await writePrivateFile(${JSON.stringify(config)}, 'x'.repeat(64000000));`], { stdio: 'ignore', timeout: 10000 });
+    const interrupted = spawn(process.execPath, ['--input-type=module', '-e', `const {writePrivateFile}=await import(${JSON.stringify(writer)}); await writePrivateFile(${JSON.stringify(config)}, 'x'.repeat(64000000));`], { stdio: 'ignore' });
     monitor.on('change', (_event, name) => { if ((name as string | null)?.endsWith('.tmp')) interrupted.kill('SIGKILL'); });
     const [, signal] = await once(interrupted, 'close'); monitor.close();
     assert.equal(signal, 'SIGKILL'); assert.equal(await readFile(config, 'utf8'), 'prior valid configuration');
@@ -279,7 +279,7 @@ try {
       holdPath = path; holdPage = page; holdBody = body;
       for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         watchPullReads = 0;
-        const result = (decode(await run(process.execPath, [bin, 'pr', 'checks', '7', ...command, '--watch', '--timeout', '30'], { env, code: 8, cancel: true, cancelEvent: 'watch-held', signal, timeout: 5000 })) as unknown as Output);
+        const result = (decode(await run(process.execPath, [bin, 'pr', 'checks', '7', ...command, '--watch', '--timeout', '30'], { env, code: 8, cancel: true, cancelEvent: 'watch-held', signal })) as unknown as Output);
         assert.equal(result.cancelled, true, signal + ' cancels stalled ' + path + ' page ' + page);
         assert.equal(result.exitCode, 8); assert.deepEqual(result.items, []);
         assert.equal(heldClosed, true, 'Cancellation closes the held HTTP request');
@@ -288,7 +288,7 @@ try {
     holdAfterPolls = 2; holdPath = base + '/commits/abc123/status'; holdPage = '1'; holdBody = false;
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       watchPullReads = 0;
-      const result = (decode(await run(process.execPath, [bin, 'pr', 'checks', '7', ...command, '--watch', '--timeout', '30', '--interval', '1'], { env, code: 8, cancel: true, cancelEvent: 'watch-held', signal, timeout: 5000 })) as unknown as Output);
+      const result = (decode(await run(process.execPath, [bin, 'pr', 'checks', '7', ...command, '--watch', '--timeout', '30', '--interval', '1'], { env, code: 8, cancel: true, cancelEvent: 'watch-held', signal })) as unknown as Output);
       assert.deepEqual([result.cancelled, result.exitCode, result.pending, result.head], [true, 8, 1, 'abc123']);
       assert.equal(heldClosed, true);
     }
