@@ -58,6 +58,14 @@ const unmappedPlan = planSelectiveTests(['src/future-feature.ts']);
 assert.equal(unmappedPlan.mode, 'full');
 assert.deepEqual(unmappedPlan.reasons, ['unmapped file: src/future-feature.ts']);
 
+const literalBackslashPlan = planSelectiveTests(['docs\\check.ts']);
+assert.equal(literalBackslashPlan.mode, 'full');
+assert.deepEqual(literalBackslashPlan.reasons, ['unmapped file: docs\\check.ts']);
+
+const trailingSpacePlan = planSelectiveTests(['README.md ']);
+assert.equal(trailingSpacePlan.mode, 'full');
+assert.deepEqual(trailingSpacePlan.reasons, ['unmapped file: README.md ']);
+
 assert.deepEqual(planSelectiveTests(['src/ci.ts']), {
   mode: 'selective',
   files: ['src/ci.ts'],
@@ -135,6 +143,20 @@ try {
   const movedSharedOutput = runSelectiveDryRun(repo);
   assert.match(movedSharedOutput, /falling back to full suite/, movedSharedOutput);
   assert.match(movedSharedOutput, /shared file: package-lock\.json/, movedSharedOutput);
+
+  if (process.platform !== 'win32') {
+    runGit(['reset', '--hard', 'main'], repo);
+    await writeFile(join(repo, 'docs\\check.ts'), 'export const check = 1;\n');
+    const backslashOutput = runSelectiveDryRun(repo);
+    assert.match(backslashOutput, /falling back to full suite/, backslashOutput);
+    assert.match(backslashOutput, /unmapped file: docs\\check\.ts/, backslashOutput);
+
+    await rm(join(repo, 'docs\\check.ts'));
+    await writeFile(join(repo, 'README.md '), 'trailing space\n');
+    const trailingSpaceOutput = runSelectiveDryRun(repo);
+    assert.match(trailingSpaceOutput, /falling back to full suite/, trailingSpaceOutput);
+    assert.match(trailingSpaceOutput, /unmapped file: README\.md /, trailingSpaceOutput);
+  }
 
   const spacedDeny = join(scratch, 'deny-network.ts');
   await copyFile(denyNetworkScript, spacedDeny);

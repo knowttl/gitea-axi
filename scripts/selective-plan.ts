@@ -163,10 +163,6 @@ export const SELECTIVE_TARGETS: Readonly<Record<string, SelectiveTarget>> = {
 const docsExactSet = new Set<string>(DOCS_EXACT);
 const fullSuiteExactSet = new Set<string>(FULL_SUITE_EXACT);
 
-function normalizePath(file: string): string {
-  return file.trim().replaceAll('\\', '/').replace(/^\.\//, '');
-}
-
 function isDocsPath(file: string): boolean {
   return docsExactSet.has(file) || DOCS_PREFIXES.some(prefix => file.startsWith(prefix));
 }
@@ -176,7 +172,7 @@ function isFullSuitePath(file: string): boolean {
 }
 
 export function planSelectiveTests(changedFiles: readonly string[]): SelectivePlan {
-  const files = [...new Set(changedFiles.map(normalizePath).filter(Boolean))].sort();
+  const files = [...new Set(changedFiles.filter(Boolean))].sort();
   if (files.length === 0) {
     return { mode: 'no-changes', files };
   }

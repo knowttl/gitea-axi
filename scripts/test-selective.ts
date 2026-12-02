@@ -8,7 +8,6 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const denyNetworkUrl = new URL('deny-network.ts', import.meta.url).href;
 const verifyScript = fileURLToPath(new URL('verify.ts', import.meta.url));
 const verifySuiteScript = fileURLToPath(new URL('verify-suite.ts', import.meta.url));
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 const modulePaths: Readonly<Record<SelectiveModule, string>> = {
   'verify-package': fileURLToPath(new URL('verify-package.ts', import.meta.url)),
@@ -67,7 +66,7 @@ function collectChangedFiles(base: string, cwd: string): { ok: true; files: stri
   const files = [
     ...diff.stdout.split('\0'),
     ...untracked.stdout.split('\0'),
-  ].map(line => line.trim()).filter(Boolean);
+  ].filter(Boolean);
   return { ok: true, files };
 }
 
@@ -83,9 +82,22 @@ function runStep(executable: string, args: readonly string[], label: string): vo
   assert.equal(result.status, 0, `${label} failed`);
 }
 
+function runNpmScript(script: string): void {
+  const npmExecPath = process.env.npm_execpath;
+  if (npmExecPath && /\.[cm]?js$/i.test(npmExecPath)) {
+    runStep(process.execPath, [npmExecPath, 'run', script], script);
+    return;
+  }
+  if (process.platform === 'win32') {
+    runStep(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'npm', 'run', script], script);
+    return;
+  }
+  runStep('npm', ['run', script], script);
+}
+
 function runChecks(): void {
-  runStep(npm, ['run', 'typecheck'], 'typecheck');
-  runStep(npm, ['run', 'lint'], 'lint');
+  runNpmScript('typecheck');
+  runNpmScript('lint');
 }
 
 function runFullSuite(): void {
