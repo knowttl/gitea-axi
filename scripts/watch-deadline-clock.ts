@@ -26,6 +26,9 @@ if (args.includes('--watch') && args[args.indexOf('--timeout') + 1] === '1') {
   };
   syncBuiltinESMExports();
   process.once('exit', code => {
-    if (code === 8) assert.equal(now - start, 1000, 'The pending watch must reach its deadline after one poll');
+    if (code === 8 && now - start !== 1000) {
+      process.exitCode = 1;
+      assert.equal(now - start, 1000, 'The pending watch must reach its deadline after one poll');
+    }
   });
 }
