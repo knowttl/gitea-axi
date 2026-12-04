@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
+import { scenarioPackage } from './verification-package.ts';
 
 type Row = Record<string, unknown>;
 interface Output { confirmation: string; error: { code: string; reason: string }; observations: { path: string; data: unknown }[] }
@@ -159,12 +160,9 @@ let source: unknown;
 try {
   source = { head: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), dirty: Boolean((await run('git', ['-C', root, 'status', '--porcelain'])).trim()) };
   await assert.rejects(fetch('http://192.0.2.1'), /fetch failed/);
-  await run('npm', ['run', 'build']);
-  const packed = JSON.parse(await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch])) as { filename: string }[];
-  const tarball = join(scratch, packed[0]!.filename);
-  packageSha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
-  await run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', join(scratch, 'prefix'), tarball]);
-  bin = join(scratch, 'prefix/node_modules/@knowttl/gitea-axi/dist/cli.js');
+  const prepared = scenarioPackage(scratch);
+  bin = prepared.bin;
+  packageSha256 = prepared.sha256;
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
   env.GITEA_AXI_ORIGIN = origin; env.GITEA_AXI_TOKEN_ORIGIN = origin;

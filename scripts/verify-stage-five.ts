@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
+import { scenarioPackage } from './verification-package.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const task = process.argv[3]!;
@@ -80,11 +81,7 @@ async function run(executable: string, argv: string[], cwd = scratch, env: NodeJ
   return stdout;
 }
 try {
-  await run('npm', ['run', 'build'], root);
-  const packed = JSON.parse(await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], root)) as { filename: string }[];
-  const tarball = join(scratch, packed[0]!.filename);
-  await run('npm', ['install', '--offline', '--prefix', join(scratch, 'prefix'), '--ignore-scripts', '--no-audit', '--no-fund', tarball]);
-  const bin = join(scratch, 'prefix/node_modules/@knowttl/gitea-axi/dist/cli.js');
+  const { bin, sha256 } = scenarioPackage(scratch);
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); assert(address && typeof address !== 'string'); origin = 'http://127.0.0.1:' + address.port;
   const config = join(scratch, 'config.json');
@@ -198,7 +195,7 @@ try {
   const report = { task, assignedOperations: assigned.map(id => 'OP-' + id), assignedOutcomes: assigned.map(id => 'AC-' + id),
     commandIds: task === 'S5.1' ? ['C081', 'C082', 'C083', 'C084', 'C085', 'C086', 'C087', 'C116', 'C117', 'C118', 'C119', 'C120'] : ['C088', 'C089', 'C090', 'C091', 'C092'],
     crossCutting: task === 'S5.2' ? ['CX-001'] : [], result: 'passed', channel: 'offline-fake',
-    sourceHead: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), packageSha256: createHash('sha256').update(await readFile(tarball)).digest('hex'),
+    sourceHead: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), packageSha256: sha256,
     invocations, fixture, artium: host ? 'passed' : 'skipped: opt-in frozen fixture required', live: 'pending commissioning', nativeWindows: 'pending',
     pending: 'Task/run identity; run details, jobs, conclusions, watch, logs and artifacts; workflow control; indexed code search. Gap responses are disclosure only.' };
   if (process.env.GITEA_AXI_REPORT_DIR) await writeFile(join(process.env.GITEA_AXI_REPORT_DIR, task + '.json'), JSON.stringify(report, null, 2) + '\n');

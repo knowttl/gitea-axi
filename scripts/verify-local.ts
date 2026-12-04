@@ -10,6 +10,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
+import { scenarioPackage } from './verification-package.ts';
 
 type Row = Record<string, unknown>;
 interface Output { confirmation: string; results: Row[]; error: { code: string; reason: string }; stack: { branches: string[]; trunk: string; pulls: { branch: string; head: string; state: string; merged: boolean }[] }; current: string; recovery: unknown }
@@ -182,13 +183,8 @@ try {
   const address = server.address(); assert(address && typeof address !== 'string'); origin = 'http://127.0.0.1:' + address.port;
   await git(['remote', 'add', 'origin', origin + '/sample/demo.git']);
   await git(['remote', 'add', 'selected', origin + '/sample/demo.git']);
-  await run('npm', ['run', 'build'], root);
-  const packed = JSON.parse(await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], root)) as { filename: string }[];
-  const tarball = join(scratch, packed[0]!.filename);
-  packageSha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
-  const cache = process.env.npm_config_cache ?? await run('npm', ['config', 'get', 'cache'], scratch, 0, { HOME: process.env.HOME });
-  await run('npm', ['install', '--offline', '--cache', cache, '--prefix', join(scratch, 'prefix'), '--ignore-scripts', '--no-audit', '--no-fund', tarball]);
-  const bin = join(scratch, 'prefix/node_modules/@knowttl/gitea-axi/dist/cli.js');
+  const { bin, sha256 } = scenarioPackage(scratch);
+  packageSha256 = sha256;
   const config = join(scratch, 'config.json');
   await writeFile(config, JSON.stringify({ version: 1, defaultProfile: 'test', profiles: { test: { origin, tokenOrigin: origin,
     token: { env: 'S6_TOKEN' }, allowInsecureHttp: true } } }), { mode: 0o600 });

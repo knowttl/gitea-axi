@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
+import { scenarioPackage } from './verification-package.ts';
 
 type Row = Record<string, unknown>;
 interface Output { confirmation: string; help: string; steps: { payload: unknown }[]; preconditions: Row[]; observations: { path: string; data: Row[] }[]; error: { code: string; reason: string }; items: Row[]; downloads: Row[]; results: Row[]; data: unknown }
@@ -149,13 +150,10 @@ let source: { head: string; dirty: boolean } | undefined;
 let host: Awaited<ReturnType<typeof readHost>> | undefined;
 let fixture: unknown = 'skipped: opt-in frozen Artium fixture required';
 try {
-  await run('npm', ['run', 'build']);
+  const prepared = scenarioPackage(scratch);
   source = { head: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), dirty: Boolean((await run('git', ['-C', root, 'status', '--porcelain'])).trim()) };
-  const [packed] = JSON.parse(await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch])) as { filename: string }[];
-  const tarball = join(scratch, packed!.filename);
-  packageSha256 = digest(await readFile(tarball));
-  await run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', join(scratch, 'installed'), tarball]);
-  bin = join(scratch, 'installed/node_modules/@knowttl/gitea-axi/dist/cli.js');
+  packageSha256 = prepared.sha256;
+  bin = prepared.bin;
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   foreign.listen(0, '127.0.0.1'); await once(foreign, 'listening');
   foreignOrigin = 'http://127.0.0.1:' + (foreign.address() as AddressInfo).port;

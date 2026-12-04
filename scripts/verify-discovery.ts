@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
+import { scenarioPackage } from './verification-package.ts';
 
 type Row = Record<string, unknown>;
 interface Baseline { id: string; path: string; expectedOutcome: string; flags: { name: string }[] }
@@ -57,14 +58,8 @@ let packageSha256 = '';
 let result = 'failed';
 const coverage: Row[] = [];
 try {
-  await run('npm', ['run', 'build']);
-  const packed = JSON.parse(await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch])) as { filename: string }[];
-  const tarball = join(scratch, packed[0]!.filename);
-  packageSha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
-  const prefix = join(scratch, 'prefix');
-  await run('npm', ['install', '--offline', '--prefix', prefix, '--ignore-scripts', '--no-audit', '--no-fund', tarball], scratch);
-  const installed = join(prefix, 'node_modules/@knowttl/gitea-axi');
-  const bin = join(installed, 'dist/cli.js');
+  const { bin, installed, sha256 } = scenarioPackage(scratch);
+  packageSha256 = sha256;
   const binBefore = await readFile(bin);
   const home = join(scratch, 'home'); await mkdir(home);
   const env = { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: home, XDG_STATE_HOME: home, S6_TOKEN: canary,

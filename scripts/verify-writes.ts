@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
+import { scenarioPackage } from './verification-package.ts';
 
 type Row = Record<string, unknown>;
 interface Output { confirmation: string; error: { code: string; reason: string }; states: string[]; observations: { path: string; data: unknown }[]; results: Row[]; truncated?: boolean; truncated_fields?: string[]; steps?: { payload: Row }[]; data: unknown }
@@ -165,13 +166,9 @@ try {
   source = { head: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), dirty: Boolean((await run('git', ['-C', root, 'status', '--porcelain'])).trim()) };
   assert.throws(() => new Socket().connect(443, '192.0.2.1'), /Offline test denied outbound connection/);
   await assert.rejects(fetch('http://192.0.2.1'), /fetch failed/);
-  await run('npm', ['run', 'build']);
-  const packed = JSON.parse(await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch])) as { filename: string }[];
-  const tarball = join(scratch, packed[0]!.filename);
-  packageSha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
-  await run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', join(scratch, 'prefix'), tarball]);
-  bin = join(scratch, 'prefix/node_modules/@knowttl/gitea-axi/dist/cli.js');
-  const installed = join(scratch, 'prefix/node_modules/@knowttl/gitea-axi');
+  const { bin: executable, installed, sha256 } = scenarioPackage(scratch);
+  bin = executable;
+  packageSha256 = sha256;
   const registry = JSON.parse(await readFile(join(installed, 'generated/routes.json'), 'utf8')) as { path: string; method: string; operation: string; effect: string }[];
   const swagger = JSON.parse(await readFile(join(root, 'evidence/docs/gitea-1.23.4-swagger.json'), 'utf8')) as { paths: Record<string, Record<string, { operationId: string }>> };
   const captured = Object.entries(swagger.paths).flatMap(([path, methods]) => Object.entries(methods).filter(([method]) => ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'].includes(method)).map(([method, entry]) => ({ path: '/api/v1' + path, method: method.toUpperCase(), operation: entry.operationId })));

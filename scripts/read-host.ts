@@ -9,13 +9,14 @@ import type { AddressInfo } from 'node:net';
 import { decode } from '@toon-format/toon';
 import { pathToFileURL } from 'node:url';
 
-export async function readHost({ host, bin, scratch, origin, token, artifactFixture = false }: {
-  host: string; bin: string; scratch: string; origin: string; token: string; artifactFixture?: boolean;
+export async function readHost({ host, bin, scratch, origin, token, artifactFixture = false, cliPreload }: {
+  host: string; bin: string; scratch: string; origin: string; token: string; artifactFixture?: boolean; cliPreload?: URL | undefined;
 }) {
   let entry = bin;
-  if (process.env.NODE_OPTIONS) {
+  if (process.env.NODE_OPTIONS || cliPreload) {
     entry = join(scratch, 'network-entry.ts');
-    await writeFile(entry, `import ${JSON.stringify(new URL('deny-network.ts', import.meta.url).href)};\nprocess.argv[1]=${JSON.stringify(bin)};\nawait import(${JSON.stringify(pathToFileURL(bin).href)});\n`);
+    const preload = cliPreload ? `await import(${JSON.stringify(cliPreload.href)});\n` : '';
+    await writeFile(entry, `import ${JSON.stringify(new URL('deny-network.ts', import.meta.url).href)};\nprocess.argv[1]=${JSON.stringify(bin)};\n${preload}await import(${JSON.stringify(pathToFileURL(bin).href)});\n`);
   }
   const bootstrap = join(scratch, 'bootstrap');
   const password = 'CANARY-S2-bootstrap';

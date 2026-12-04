@@ -10,6 +10,7 @@ import { join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { assertSupportedRuntime } from './runtime-support.ts';
+import { sharedVerificationPackage } from './verification-package.ts';
 
 interface Output { server: { version: string; specification_version: string; specification_paths: number }; repository: unknown; error: { code: string } }
 interface Invocation { executable: string; argv: string[]; cwd: string }
@@ -108,17 +109,12 @@ try {
   report.runtime.nodeMinimum = pkg.engines.node;
   report.runtime.npm = (await run(npm, ['--version'])).trim();
   assertSupportedRuntime({ node: process.version, npm: report.runtime.npm }, pkg.engines);
+  const shared = sharedVerificationPackage();
   await run(npm, ['run', 'typecheck']);
   await run(npm, ['run', 'lint']);
-  await run(npm, ['run', 'build']);
+  if (!shared) await run(npm, ['run', 'build']);
   await run(process.execPath, ['scripts/verify-credentials.ts']);
-  const packed = JSON.parse(await run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch])) as [{ filename: string; integrity: string }];
-  assert.equal(packed.length, 1, 'Exactly one immutable tarball');
-  const tarball = join(scratch, packed[0].filename);
-  report.package = { name: pkg.name, version: pkg.version, sha256: sha256(await readFile(tarball)), integrity: packed[0].integrity };
-  const prefix = join(scratch, 'prefix');
-  await mkdir(prefix);
-  const cache = (await run(npm, ['config', 'get', 'cache'])).trim();
+  const prefix = shared?.prefix ?? join(scratch, 'prefix');
   const home = join(scratch, 'home');
   await mkdir(home);
   const env = {
@@ -126,7 +122,17 @@ try {
     PATH: process.env.PATH, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home,
     SystemRoot: process.env.SystemRoot, TEMP: scratch, TMP: scratch,
   };
-  await run(npm, ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', cache, '--prefix', prefix, tarball], { cwd: scratch, env });
+  if (shared) {
+    report.package = { name: pkg.name, version: pkg.version, sha256: shared.sha256, integrity: shared.integrity };
+  } else {
+    const packed = JSON.parse(await run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch])) as [{ filename: string; integrity: string }];
+    assert.equal(packed.length, 1, 'Exactly one immutable tarball');
+    const tarball = join(scratch, packed[0].filename);
+    report.package = { name: pkg.name, version: pkg.version, sha256: sha256(await readFile(tarball)), integrity: packed[0].integrity };
+    await mkdir(prefix);
+    const cache = (await run(npm, ['config', 'get', 'cache'])).trim();
+    await run(npm, ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', cache, '--prefix', prefix, tarball], { cwd: scratch, env });
+  }
   const installedRoot = join(prefix, 'node_modules', '@knowttl', 'gitea-axi');
   const installedPkg = await readJson<typeof pkg>(join(installedRoot, 'package.json'));
   const bin = await realpath(join(installedRoot, installedPkg.bin['gitea-axi']));
