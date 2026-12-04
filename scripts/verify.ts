@@ -123,6 +123,7 @@ try {
     SystemRoot: process.env.SystemRoot, TEMP: scratch, TMP: scratch,
   };
   if (shared) {
+    report.invocations.unshift(...shared.invocations);
     report.package = { name: pkg.name, version: pkg.version, sha256: shared.sha256, integrity: shared.integrity };
   } else {
     const packed = JSON.parse(await run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch])) as [{ filename: string; integrity: string }];

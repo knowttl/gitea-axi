@@ -81,7 +81,8 @@ async function run(executable: string, argv: string[], cwd = scratch, env: NodeJ
   return stdout;
 }
 try {
-  const { bin, sha256 } = scenarioPackage(scratch);
+  const { bin, sha256, invocations: preparation } = scenarioPackage(scratch);
+  invocations.push(...preparation.map(({ argv, code }) => ({ argv, code })));
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); assert(address && typeof address !== 'string'); origin = 'http://127.0.0.1:' + address.port;
   const config = join(scratch, 'config.json');

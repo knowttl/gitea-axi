@@ -161,6 +161,7 @@ try {
   source = { head: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), dirty: Boolean((await run('git', ['-C', root, 'status', '--porcelain'])).trim()) };
   await assert.rejects(fetch('http://192.0.2.1'), /fetch failed/);
   const prepared = scenarioPackage(scratch);
+  invocations.unshift(...prepared.invocations.map(({ argv: args, code }) => ({ args, code })));
   bin = prepared.bin;
   packageSha256 = prepared.sha256;
   server.listen(0, '127.0.0.1'); await once(server, 'listening');

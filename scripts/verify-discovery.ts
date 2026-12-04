@@ -58,7 +58,8 @@ let packageSha256 = '';
 let result = 'failed';
 const coverage: Row[] = [];
 try {
-  const { bin, installed, sha256 } = scenarioPackage(scratch);
+  const { bin, installed, sha256, invocations: preparation } = scenarioPackage(scratch);
+  invocations.push(...preparation.map(({ executable, argv: args, code }) => ({ executable, args, code })));
   packageSha256 = sha256;
   const binBefore = await readFile(bin);
   const home = join(scratch, 'home'); await mkdir(home);
