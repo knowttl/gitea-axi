@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.6](https://github.com/knowttl/gitea-axi/compare/gitea-axi-v0.1.5...gitea-axi-v0.1.6) (2026-12-05)
+
+
+### Features
+
+* add test:selective command with full-suite fallback ([#79](https://github.com/knowttl/gitea-axi/issues/79)) ([ced5d8c](https://github.com/knowttl/gitea-axi/commit/ced5d8cb4dde3752e5ba288c982282ae29286565))
+
+
+### Bug Fixes
+
+* accept the supported Node and npm range in the offline check ([#75](https://github.com/knowttl/gitea-axi/issues/75)) ([1b2eaba](https://github.com/knowttl/gitea-axi/commit/1b2eaba1f7692204fa4d84848b31c97fd8a79499)), closes [#74](https://github.com/knowttl/gitea-axi/issues/74)
+* remove fixed per-spawn timeouts from the offline verification scripts ([#78](https://github.com/knowttl/gitea-axi/issues/78)) ([20c2bb6](https://github.com/knowttl/gitea-axi/commit/20c2bb681ef82f218d159998135b1016ded52d7f))
+
 ## [0.1.5](https://github.com/knowttl/gitea-axi/compare/gitea-axi-v0.1.4...gitea-axi-v0.1.5) (2026-12-01)
 
 
