@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
+import { scenarioPackage } from './verification-package.ts';
 
 type Row = Record<string, unknown>;
 interface Output { confirmation: string; error: { code: string; reason: string }; release: Row; notes: { from: string; to: string; commits: Row[] }; observations: { path: string; data: unknown }[]; items: Row[]; flags: { flag: string; type: string; description?: string }[] }
@@ -117,13 +118,10 @@ async function execute(args: string[], grant: string, expected = 0) {
 const selected = ['--repo', 'sample/demo'];
 let result = 'failed', packageSha256 = '', source: unknown;
 try {
-  await run('npm', ['run', 'build']);
-  const [packed] = JSON.parse(await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch])) as { filename: string }[];
-  packageSha256 = createHash('sha256').update(await readFile(join(scratch, packed!.filename))).digest('hex');
+  const prepared = scenarioPackage(scratch);
+  packageSha256 = prepared.sha256;
   source = { head: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), dirty: Boolean((await run('git', ['-C', root, 'status', '--porcelain'])).trim()) };
-  const prefix = join(scratch, 'installed');
-  await run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', prefix, join(scratch, packed!.filename)]);
-  bin = join(prefix, 'node_modules/@knowttl/gitea-axi/dist/cli.js');
+  bin = prepared.bin;
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
   env.GITEA_AXI_ORIGIN = origin; env.GITEA_AXI_TOKEN_ORIGIN = origin;
@@ -163,7 +161,7 @@ try {
     const preview = await invoke([...args, '--preview']);
     expect('Confirmation binds repository payload', (await invoke([...args.map(value => value === 'Before' ? 'After' : value), '--confirm', preview.confirmation], 1)).error.code, 'CONFIRMATION_MISMATCH');
   } else {
-    const inventory = JSON.parse(await readFile(join(prefix, 'node_modules/@knowttl/gitea-axi/generated/host-inventory.json'), 'utf8')) as { commands: { path: string[]; flags: Record<string, { type: string; description?: string }> }[] };
+    const inventory = JSON.parse(await readFile(join(prepared.installed, 'generated/host-inventory.json'), 'utf8')) as { commands: { path: string[]; flags: Record<string, { type: string; description?: string }> }[] };
     for (const [family, limit] of [['release', 10], ['issue', 30], ['pr', 30], ['label', 30], ['repo', 30]] as const) {
       const help = await invoke([family, 'list', '--help']);
       const flag = help.flags.find(flag => flag.flag === '--limit')!;

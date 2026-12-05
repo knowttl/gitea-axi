@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
+import { scenarioPackage } from './verification-package.ts';
 
 interface Output extends Record<string, unknown> {
   repository: { id: number; full_name: string }; identity: { login: string };
@@ -27,6 +28,7 @@ interface RunOptions {
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const task = process.argv[3];
+const watchClock = new URL('watch-deadline-clock.ts', import.meta.url);
 const fixture = JSON.parse(await readFile(new URL('../test/fixtures/S2/reads.json', import.meta.url), 'utf8')) as typeof import('../test/fixtures/S2/reads.json');
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const scratch = await mkdtemp(join(tmpdir(), 'gitea-axi-' + task + '-'));
@@ -135,8 +137,10 @@ async function run(executable: string, argv: string[], options: RunOptions = {})
   return stdout;
 }
 let env: NodeJS.ProcessEnv;
-const invoke = async (argv: string[], code = 0, extra: NodeJS.ProcessEnv = {}, hosted = true) => {
-  const output = await run(process.execPath, [bin, ...argv], { code, env: { ...env, ...extra } });
+const invoke = async (argv: string[], code = 0, extra: NodeJS.ProcessEnv = {}, hosted = true, preload?: URL) => {
+  const childEnv = { ...env, ...extra };
+  if (preload) childEnv.NODE_OPTIONS = [childEnv.NODE_OPTIONS, '--import=' + preload.href].filter(Boolean).join(' ');
+  const output = await run(process.execPath, [bin, ...argv], { code, env: childEnv });
   renderedChars = output.length;
   for (const form of [canary, JSON.stringify(canary).slice(1, -1), encodeURIComponent(canary)]) assert(!output.includes(form), 'Canary escaped output');
   const result = (argv.includes('--json') ? JSON.parse(output) : decode(output)) as Output;
@@ -148,14 +152,11 @@ const invoke = async (argv: string[], code = 0, extra: NodeJS.ProcessEnv = {}, h
   return result;
 };
 try {
-  await run('npm', ['run', 'build'], { cwd: root });
-  const [packed] = JSON.parse(await run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], { cwd: root })) as [{ filename: string }];
-  report.packageSha256 = createHash('sha256').update(await readFile(join(scratch, packed.filename))).digest('hex');
+  const prepared = scenarioPackage(scratch);
+  report.packageSha256 = prepared.sha256;
   report.sourceHead = (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim();
   report.sourceDirty = Boolean((await run('git', ['-C', root, 'status', '--porcelain'])).trim());
-  const prefix = join(scratch, 'installed');
-  await run('npm', ['install', '--offline', '--prefix', prefix, '--ignore-scripts', '--no-audit', '--no-fund', join(scratch, packed.filename)]);
-  bin = join(prefix, 'node_modules/@knowttl/gitea-axi/dist/cli.js');
+  bin = prepared.bin;
   foreign.listen(0, '127.0.0.1'); await once(foreign, 'listening');
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
@@ -166,7 +167,8 @@ try {
     const bytes = await readFile(process.env.GITEA_AXI_ARTIUM_MANIFEST);
     const manifest = JSON.parse(bytes.toString('utf8')) as { fixtureCommit: string };
     report.fixture = { revision: manifest.fixtureCommit, manifestSha256: createHash('sha256').update(bytes).digest('hex') };
-    host = await readHost({ host: process.env.GITEA_AXI_ARTIUM_ROOT, bin, scratch, origin, token: canary });
+    host = await readHost({ host: process.env.GITEA_AXI_ARTIUM_ROOT, bin, scratch, origin, token: canary,
+      cliPreload: task === 'S2.3' ? watchClock : undefined });
   }
   if (task === 'S2.1') {
     const config = join(scratch, 'config.json');
@@ -196,7 +198,7 @@ try {
     for (const path of ['user', 'orgs/sample', 'repos/sample/demo', 'repos/sample/demo/issues']) {
       const failure = await invoke(['api', path], 1); assert.equal(failure.error.code, 'PERMISSION_DENIED'); assert.match(failure.error.reason, /repository scope denied \[REDACTED\]/);
     }
-    const writer = join(prefix, 'node_modules/@knowttl/gitea-axi/dist/private-file.js');
+    const writer = join(prepared.installed, 'dist/private-file.js');
     await run(process.execPath, ['--input-type=module', '-e', `const {writePrivateFile}=await import(${JSON.stringify(writer)}); await writePrivateFile(${JSON.stringify(config)}, 'prior valid configuration');`]);
     const monitor = watch(scratch);
     const interrupted = spawn(process.execPath, ['--input-type=module', '-e', `const {writePrivateFile}=await import(${JSON.stringify(writer)}); await writePrivateFile(${JSON.stringify(config)}, 'x'.repeat(64000000));`], { stdio: 'ignore' });
@@ -271,7 +273,9 @@ try {
     for (const [state, code, counts] of [['ok', 1, [1, 1, 1]], ['passed', 0, [1, 0, 0]], ['pending', 8, [0, 0, 1]], ['absent', 1, [0, 0, 0]]] as const) {
       mode = state; const result = await invoke(['pr', 'checks', '7', ...command], code); assert.deepEqual([result.passed, result.failed, result.pending], counts);
     }
-    mode = 'pending'; const deadline = await invoke(['pr', 'checks', '7', ...command, '--watch', '--timeout', '1', '--interval', '1'], 8); assert.equal(deadline.pending, 1);
+    mode = 'pending';
+    const deadline = await invoke(['pr', 'checks', '7', ...command, '--watch', '--timeout', '1', '--interval', '1'], 8, {}, true, watchClock);
+    assert.deepEqual([deadline.pending, deadline.cancelled], [1, false]);
     assert.equal((await invoke(['pr', 'checks', '7', ...command, '--json'], 8)).pending, 1);
     const cancelled = (decode(await run(process.execPath, [bin, 'pr', 'checks', '7', ...command, '--watch', '--timeout', '10'], { env, code: 8, cancel: true })) as unknown as Output); assert.equal(cancelled.cancelled, true);
     mode = 'held-watch';
