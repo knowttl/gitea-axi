@@ -16,6 +16,8 @@ try {
   await import('./verify-runtime.ts');
   await import('./verify-git.ts');
   await import('./verify-live-reads.ts');
+  await import('./verify-selective.ts');
+  await import('./verify-wiring.test.ts');
 
   const env = {
     ...process.env,
