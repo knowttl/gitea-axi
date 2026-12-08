@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readdirSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareVerificationPackage, denyNetworkOption, verificationTarballEnv } from './verification-package.ts';
-import { runVerifyModules } from './run-verify-modules.ts';
 import { verifyPackage } from './verify-package.ts';
 
 const entryPoints = [
@@ -27,7 +27,11 @@ const scratch = await mkdtemp(join(tmpdir(), 'gitea-axi-package-'));
 try {
   const prepared = prepareVerificationPackage(scratch);
   await verifyPackage(prepared);
-  await runVerifyModules(new URL('./', import.meta.url), entryPoints);
+  const directory = new URL('./', import.meta.url);
+  const discovered = readdirSync(directory)
+    .filter((name) => /^verify-.+\.ts$/.test(name) && !entryPoints.includes(name))
+    .sort();
+  for (const name of discovered) await import(new URL(name, directory).href);
 
   const env = {
     ...process.env,
