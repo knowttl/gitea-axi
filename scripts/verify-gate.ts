@@ -22,7 +22,7 @@ function docsMarkdown(base: string, directory: string): string[] {
   return found;
 }
 
-function gateOffences(base: string): string[] {
+export function gateOffences(base: string): string[] {
   const files = [
     ...rootFiles.filter(file => existsSync(join(base, file))),
     ...(existsSync(join(base, 'docs')) ? docsMarkdown(base, join(base, 'docs')) : []),
@@ -37,7 +37,7 @@ function gateOffences(base: string): string[] {
   return offences;
 }
 
-function fixtureOffences(files: Record<string, string>): string[] {
+export function fixtureOffences(files: Record<string, string>): string[] {
   const base = mkdtempSync(join(tmpdir(), 'gitea-axi-gate-'));
   try {
     for (const [name, text] of Object.entries(files)) {
