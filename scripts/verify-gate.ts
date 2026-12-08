@@ -5,7 +5,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const retiredGate = /(?<![.\w/-])no-mistakes(?![\w-])/i;
+const retiredGate = /(?<![\w/-])no-mistakes(?![\w-])/i;
 const rootFiles = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md'];
 
 function docsMarkdown(base: string, directory: string): string[] {
@@ -15,7 +15,7 @@ function docsMarkdown(base: string, directory: string): string[] {
     const name = relative(base, path).split(sep).join('/');
     if (entry.isDirectory()) {
       if (name !== 'docs/design') found.push(...docsMarkdown(base, path));
-    } else if (entry.name.endsWith('.md') && !/^CHANGELOG/i.test(entry.name)) {
+    } else if (/\.(md|markdown)$/i.test(entry.name) && !/^CHANGELOG(\.[^.]+)?$/i.test(entry.name)) {
       found.push(name);
     }
   }
