@@ -14,6 +14,7 @@ try {
   const prepared = prepareVerificationPackage(scratch);
   await verifyPackage(prepared);
   await import('./verify-runtime.ts');
+  await import('./verify-gate.ts');
   await import('./verify-git.ts');
   await import('./verify-live-reads.ts');
 

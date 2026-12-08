@@ -15,6 +15,7 @@ const modulePaths: Readonly<Record<SelectiveModule, string>> = {
   'verify-selective': fileURLToPath(new URL('verify-selective.ts', import.meta.url)),
   'verify-git': fileURLToPath(new URL('verify-git.ts', import.meta.url)),
   'verify-live-reads': fileURLToPath(new URL('verify-live-reads.ts', import.meta.url)),
+  'verify-gate': fileURLToPath(new URL('verify-gate.ts', import.meta.url)),
   'verify-credentials': fileURLToPath(new URL('verify-credentials.ts', import.meta.url)),
 };
 
@@ -126,6 +127,7 @@ if (plan.mode === 'no-changes') {
 
 if (plan.mode === 'docs-only') {
   console.log(`Selective test: docs-only diff (${plan.files.join(', ')}); skipping test suite.`);
+  if (!options.dryRun) runStep(process.execPath, ['--import', denyNetworkUrl, modulePaths['verify-gate']], 'verify-gate');
   process.exit(0);
 }
 

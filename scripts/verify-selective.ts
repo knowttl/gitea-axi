@@ -87,6 +87,13 @@ assert.deepEqual(planSelectiveTests(['src/git.ts', 'src/stacks.ts']), {
   tasks: ['S6.1', 'S6.2'],
 });
 
+assert.deepEqual(planSelectiveTests(['scripts/verify-gate.ts']), {
+  mode: 'selective',
+  files: ['scripts/verify-gate.ts'],
+  modules: ['verify-gate'],
+  tasks: [],
+});
+
 const mixedShared = planSelectiveTests(['src/search.ts', 'package-lock.json']);
 assert.equal(mixedShared.mode, 'full');
 assert.deepEqual(mixedShared.reasons, ['shared file: package-lock.json']);
