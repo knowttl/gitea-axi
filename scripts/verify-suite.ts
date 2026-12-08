@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readdirSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,14 +9,29 @@ import { fileURLToPath } from 'node:url';
 import { prepareVerificationPackage, denyNetworkOption, verificationTarballEnv } from './verification-package.ts';
 import { verifyPackage } from './verify-package.ts';
 
+const entryPoints = [
+  'verify-suite.ts',
+  'verify-package.ts',
+  'verify-credentials.ts',
+  'verify-discovery.ts',
+  'verify-local.ts',
+  'verify-transfers-values.ts',
+  'verify-repositories-releases.ts',
+  'verify-pulls.ts',
+  'verify-stage-five.ts',
+  'verify-writes.ts',
+  'verify-reads.ts',
+];
 const entry = fileURLToPath(new URL('verify.ts', import.meta.url));
 const scratch = await mkdtemp(join(tmpdir(), 'gitea-axi-package-'));
 try {
   const prepared = prepareVerificationPackage(scratch);
   await verifyPackage(prepared);
-  await import('./verify-runtime.ts');
-  await import('./verify-git.ts');
-  await import('./verify-live-reads.ts');
+  const directory = new URL('./', import.meta.url);
+  const discovered = readdirSync(directory)
+    .filter((name) => /^verify-.+\.ts$/.test(name) && !entryPoints.includes(name))
+    .sort();
+  for (const name of discovered) await import(new URL(name, directory).href);
 
   const env = {
     ...process.env,
