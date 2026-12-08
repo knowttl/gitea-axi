@@ -76,7 +76,7 @@ assert.deepEqual(planSelectiveTests(['src/ci.ts']), {
 assert.deepEqual(planSelectiveTests(['src/search.ts', 'README.md']), {
   mode: 'selective',
   files: ['README.md', 'src/search.ts'],
-  modules: [],
+  modules: ['verify-gate'],
   tasks: ['S5.2'],
 });
 

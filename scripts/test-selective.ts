@@ -71,32 +71,33 @@ function collectChangedFiles(base: string, cwd: string): { ok: true; files: stri
   return { ok: true, files };
 }
 
-function runStep(executable: string, args: readonly string[], label: string): void {
+function runStep(executable: string, args: readonly string[], label: string, guardNetwork = true): void {
   const existing = process.env.NODE_OPTIONS;
   const preload = '--import=' + denyNetworkUrl;
   const nodeOptions = existing?.includes(preload)
     ? existing
     : [existing, preload].filter(Boolean).join(' ');
-  const env: NodeJS.ProcessEnv = { ...process.env, NODE_OPTIONS: nodeOptions };
+  const env: NodeJS.ProcessEnv = guardNetwork ? { ...process.env, NODE_OPTIONS: nodeOptions } : { ...process.env };
   const result = spawnSync(executable, args, { cwd: root, stdio: 'inherit', env });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, `${label} failed`);
 }
 
-function runNpmScript(script: string): void {
+function runNpmScript(script: string, guardNetwork = true): void {
   const npmExecPath = process.env.npm_execpath;
   if (npmExecPath && /\.[cm]?js$/i.test(npmExecPath)) {
-    runStep(process.execPath, [npmExecPath, 'run', script], script);
+    runStep(process.execPath, [npmExecPath, 'run', script], script, guardNetwork);
     return;
   }
   if (process.platform === 'win32') {
-    runStep(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'npm', 'run', script], script);
+    runStep(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'npm', 'run', script], script, guardNetwork);
     return;
   }
-  runStep('npm', ['run', script], script);
+  runStep('npm', ['run', script], script, guardNetwork);
 }
 
 function runChecks(): void {
+  runNpmScript('setup', false);
   runNpmScript('typecheck');
   runNpmScript('lint');
 }

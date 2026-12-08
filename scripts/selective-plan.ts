@@ -204,6 +204,7 @@ export function planSelectiveTests(changedFiles: readonly string[]): SelectivePl
     for (const moduleName of target.modules ?? []) modules.add(moduleName);
     for (const task of target.tasks ?? []) tasks.add(task);
   }
+  if (nonDocFiles.length < files.length) modules.add('verify-gate');
 
   return {
     mode: 'selective',

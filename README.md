@@ -422,7 +422,7 @@ Dependencies are exact in `package.json` and transitive versions are locked in `
 To build from source:
 
 ```sh
-npm ci --ignore-scripts
+npm run setup
 npm run build
 node dist/cli.js repo view --help
 node scripts/verify.ts --task S1.1
