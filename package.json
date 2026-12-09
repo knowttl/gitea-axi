@@ -29,6 +29,7 @@
     "ignore": "7.0.13"
   },
   "scripts": {
+    "setup": "npm ci --ignore-scripts",
     "build": "tsc && node scripts/generate.ts --check",
     "generate": "tsc && node scripts/generate.ts",
     "generate:check": "tsc && node scripts/generate.ts --check",

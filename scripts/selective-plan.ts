@@ -4,6 +4,7 @@ export type SelectiveModule =
   | 'verify-selective'
   | 'verify-git'
   | 'verify-live-reads'
+  | 'verify-gate'
   | 'verify-credentials';
 
 export type VerificationTask =
@@ -49,6 +50,7 @@ export const MODULE_ORDER: readonly SelectiveModule[] = [
   'verify-selective',
   'verify-git',
   'verify-live-reads',
+  'verify-gate',
   'verify-credentials',
 ];
 
@@ -96,7 +98,6 @@ export const FULL_SUITE_EXACT: readonly string[] = [
   'axi-credential.schema.json',
   '.gitattributes',
   '.gitignore',
-  '.no-mistakes.yaml',
   '.release-please-manifest.json',
   'release-please-config.json',
   'src/main.ts',
@@ -149,6 +150,7 @@ export const SELECTIVE_TARGETS: Readonly<Record<string, SelectiveTarget>> = {
   'scripts/verify-package.ts': { modules: ['verify-package'] },
   'scripts/verify-git.ts': { modules: ['verify-git'] },
   'scripts/verify-live-reads.ts': { modules: ['verify-live-reads'] },
+  'scripts/verify-gate.ts': { modules: ['verify-gate'] },
   'scripts/verify-credentials.ts': { modules: ['verify-credentials'], tasks: ['S1.1'] },
   'scripts/verify-reads.ts': { tasks: ['S2.1', 'S2.2', 'S2.3', 'S2.4'] },
   'scripts/verify-writes.ts': { tasks: ['S3.1', 'S3.2'] },
@@ -202,6 +204,7 @@ export function planSelectiveTests(changedFiles: readonly string[]): SelectivePl
     for (const moduleName of target.modules ?? []) modules.add(moduleName);
     for (const task of target.tasks ?? []) tasks.add(task);
   }
+  if (nonDocFiles.length < files.length) modules.add('verify-gate');
 
   return {
     mode: 'selective',
