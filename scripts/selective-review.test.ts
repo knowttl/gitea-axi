@@ -19,7 +19,7 @@ test('clean dependency preparation is a package script', () => {
   assert.equal(manifest.scripts.setup, 'npm ci --ignore-scripts');
 });
 
-test('retired-gate guard accepts prose about refusing the dotted directory name', () => {
-  assert.deepEqual(fixtureOffences({ 'docs/guide.md': 'The tool refuses `.no-mistakes` directories as targets.\n' }), []);
-  assert.deepEqual(fixtureOffences({ 'README.md': 'Configure `.no-mistakes.yaml` first.\n' }), []);
+test('retired-gate guard flags the dotted directory and config filename', () => {
+  assert.deepEqual(fixtureOffences({ 'docs/guide.md': 'The tool refuses `.no-mistakes` directories as targets.\n' }), ['docs/guide.md:1']);
+  assert.deepEqual(fixtureOffences({ 'README.md': 'Configure `.no-mistakes.yaml` first.\n' }), ['README.md:1']);
 });

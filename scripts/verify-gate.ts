@@ -5,7 +5,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const retiredGate = /(?<![.\w/-])no-mistakes(?![\w-])/i;
+const retiredGate = /(?<![\w/-])no-mistakes(?![\w-])/i;
 const rootFiles = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md'];
 
 function docsMarkdown(base: string, directory: string): string[] {
