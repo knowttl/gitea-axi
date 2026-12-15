@@ -425,8 +425,17 @@ To build from source:
 npm run setup
 npm run build
 node dist/cli.js repo view --help
-node scripts/verify.ts --task S1.1
+npm run test:full
 ```
+
+The offline tarball install needs npm cache entries for runtime dependencies, including registry metadata that `npm ci` can skip.
+If it reports `ENOTCACHED`, run `npm install --ignore-scripts --no-save --package-lock=false @toon-format/toon@2.3.1 ajv@8.20.0` in an empty temporary directory using the same npm cache, then retry.
+
+Run `npm run test:full` after setup for complete validation, even on a clean checkout or a docs-only change.
+It runs `npm run typecheck`, `npm run lint` (including generated-file freshness), the selective planner tests and `npm test`, which builds the package.
+Use `npm run test:selective` for local feedback only.
+It skips empty diffs and checks only the retired-gate guard for docs-only changes.
+`npm run check` runs just S1.1.
 
 The verification driver builds and packs the CLI, installs that tarball into an empty temporary prefix and invokes its installed bin from outside the source tree.
 Dependency installation can access npm; Gitea requests use only local fakes.
