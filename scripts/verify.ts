@@ -10,7 +10,7 @@ import { join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { assertSupportedRuntime } from './runtime-support.ts';
-import { sharedVerificationPackage } from './verification-package.ts';
+import { offlineConsumerInstallArgs, sharedVerificationPackage } from './verification-package.ts';
 
 interface Output { server: { version: string; specification_version: string; specification_paths: number }; repository: unknown; error: { code: string } }
 interface Invocation { executable: string; argv: string[]; cwd: string }
@@ -130,9 +130,7 @@ try {
     assert.equal(packed.length, 1, 'Exactly one immutable tarball');
     const tarball = join(scratch, packed[0].filename);
     report.package = { name: pkg.name, version: pkg.version, sha256: sha256(await readFile(tarball)), integrity: packed[0].integrity };
-    await mkdir(prefix);
-    const cache = (await run(npm, ['config', 'get', 'cache'])).trim();
-    await run(npm, ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', cache, '--prefix', prefix, tarball], { cwd: scratch, env });
+    await run(npm, offlineConsumerInstallArgs(tarball, prefix, scratch), { cwd: scratch, env });
   }
   const installedRoot = join(prefix, 'node_modules', '@knowttl', 'gitea-axi');
   const installedPkg = await readJson<typeof pkg>(join(installedRoot, 'package.json'));

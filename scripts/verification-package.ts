@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +36,26 @@ function describePackage(tarball: string) {
   };
 }
 
+// Installs resolve every runtime dependency from tarballs packed out of the locked node_modules, so no registry metadata or host npm cache is consulted.
+export function offlineConsumerInstallArgs(tarball: string, prefix: string, scratch: string, invocations?: PackageInvocation[]): string[] {
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version: string; dev?: boolean }> };
+  const archives = join(scratch, 'locked-runtime');
+  mkdirSync(archives, { recursive: true });
+  const dependencies: Record<string, string> = { '@knowttl/gitea-axi': 'file:' + tarball };
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (!path || entry.dev) continue;
+    const name = path.replace(/^node_modules\//, '');
+    const source = join(root, path);
+    const installed = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8')) as { version: string };
+    assert.equal(installed.version, entry.version, `Locked version of ${name} must be installed (run npm run setup)`);
+    const packed = JSON.parse(runOffline(npm, ['pack', source, '--offline', '--ignore-scripts', '--json', '--pack-destination', archives], root, invocations)) as { filename: string }[];
+    dependencies[name] = 'file:' + join(archives, packed[0]!.filename);
+  }
+  mkdirSync(prefix, { recursive: true });
+  writeFileSync(join(prefix, 'package.json'), JSON.stringify({ private: true, dependencies }));
+  return ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', '--cache', join(scratch, 'npm-cache'), '--prefix', prefix];
+}
+
 export function prepareVerificationPackage(scratch: string) {
   const invocations: PackageInvocation[] = [];
   const runNpm = (args: string[], cwd = root) => runOffline(npm, args, cwd, invocations);
@@ -43,8 +63,7 @@ export function prepareVerificationPackage(scratch: string) {
   const packed = JSON.parse(runNpm(['pack', '--offline', '--ignore-scripts', '--json', '--pack-destination', scratch])) as { filename: string }[];
   assert.equal(packed.length, 1, 'Exactly one immutable tarball');
   const prepared = describePackage(join(scratch, packed[0]!.filename));
-  const cache = runNpm(['config', 'get', 'cache'], scratch).trim();
-  runNpm(['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', '--cache', cache, '--prefix', prepared.prefix, prepared.tarball], scratch);
+  runNpm(offlineConsumerInstallArgs(prepared.tarball, prepared.prefix, scratch, invocations), scratch);
   writeFileSync(join(scratch, invocationFile), JSON.stringify(invocations));
   return { ...prepared, invocations };
 }
