@@ -108,12 +108,14 @@ export interface Command {
   description: string;
   flags: Record<string, { type: 'string' | 'boolean'; description?: string; multiple?: boolean; short?: string; gap?: string }>;
   effect: string;
+  callEffects?: { selector: string; default: string; read: string[]; write: string[] };
   gap?: string;
 }
 export const commands: Command[] = [
   { ...command, flags: { ...command.flags, ...globalFlags } },
   ...definitions.map(([name, flags]) => ({ path: name.split(' '), description: name === 'dashboard' ? 'Bounded repository dashboard with explicit partial results' : name,
-    flags: { ...globalFlags, ...flags }, effect: name.endsWith(' download') ? 'download' : 'read' })),
+    flags: { ...globalFlags, ...flags }, effect: name === 'api' ? 'write' : 'read',
+    ...(name === 'api' ? { callEffects: { selector: 'HTTP method: the first of two positionals, otherwise --method or -X', default: 'GET', read: ['GET'], write: ['POST', 'PUT', 'PATCH', 'DELETE'] } } : {}) })),
   ...mutationDefinitions.map(([name, flags]) => ({ path: name.split(' '), description: name === 'pr review' ? 'pr review (unresolved vendor events and atomic stale-head refusal; no posting)' : name,
     flags: { ...globalFlags, ...repo, ...writeFlags, ...flags }, effect: 'write' })),
 ];
@@ -126,7 +128,7 @@ const stageFive: [string, Command['flags'], string][] = [
   ['run watch', strings('timeout', 'interval'), 'read'],
   ['run rerun', { ...strings('job'), ...booleans('failed', 'debug') }, 'pending-write'],
   ['run cancel', {}, 'pending-write'], ['run delete', {}, 'pending-write'],
-  ['run download', strings('name', 'dir'), 'download'],
+  ['run download', strings('name', 'dir'), 'read'],
   ['workflow list', { ...strings('limit'), ...booleans('all') }, 'read'],
   ['workflow view', booleans('yaml'), 'read'],
   ['workflow run', strings('ref', 'field'), 'pending-write'],

@@ -300,7 +300,7 @@ try {
   await writeFile(report, JSON.stringify({ task, result, sourceHead: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), packageSha256, assertions, invocations, requests, coverage, artium: fixture,
     operations: operationIds.map(id => 'OP-' + id), outcomes: operationIds.map(id => 'AC-' + id),
     credentialCases: task === 'S6.4' ? ['CS-005', 'CS-007', 'CS-009'] : [], crossCuttingCases: task === 'S6.3' ? ['CX-007'] : [],
-    pending: ['C121 baseline dashboard sections', 'C122/C123 updater installation/integrity/rollback and distribution check', 'native Windows', 'live commissioning'] }, null, 2));
+    pending: ['C121 baseline dashboard sections', 'native Windows', 'live commissioning'] }, null, 2));
   console.log(task + ' ' + result + '; Artium: ' + (host ? result : fixture) + '; report: ' + report);
   await rm(scratch, { recursive: true, force: true });
 }

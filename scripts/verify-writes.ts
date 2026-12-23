@@ -307,11 +307,18 @@ try {
     expect('Explicit read-only still allows raw reads', (await invoke(['api', 'GET', 'version'], 0, { GITEA_AXI_READ_ONLY: 'true' })).data, { version: '1.23.4' });
     for (const [name, extra] of [
       ['unset read-only', {}], ['empty read-only', { GITEA_AXI_READ_ONLY: '' }], ['false read-only', { GITEA_AXI_READ_ONLY: 'false' }],
-      ['zero read-only', { GITEA_AXI_READ_ONLY: '0' }], ['hosted operation allow-list', { GITEA_AXI_HOST_WRITE_OPERATIONS: 'issueCreateLabel' }],
+      ['zero read-only', { GITEA_AXI_READ_ONLY: '0' }], ['hosted operation allow-list naming the route', { GITEA_AXI_HOST_WRITE_OPERATIONS: 'issueCreateLabel,issueCreateComment' }],
     ] as const) {
       const before = comments.length;
       await invoke(comment, 0, extra);
       expect('Raw write is sent with ' + name, comments.length, before + 1);
+    }
+    {
+      const before = requests.length;
+      const refusal = await invoke(comment, 1, { GITEA_AXI_HOST_WRITE_OPERATIONS: 'issueCreateLabel' });
+      expect('Hosted operation allow-list refuses a raw write it does not name', [refusal.error.code, refusal.error.reason], ['READ_ONLY', 'Write policy must explicitly allow issueCreateComment']);
+      expect('Hosted allow-list refusal dispatches no HTTP request', requests.length, before);
+      expect('Hosted operation allow-list keeps raw reads', (await invoke(['api', 'GET', 'version'], 0, { GITEA_AXI_HOST_WRITE_OPERATIONS: '' })).data, { version: '1.23.4' });
     }
     for (const [name, extra] of [['false', 'false'], ['zero', '0'], ['empty', '']] as const) {
       const named = ['issue', 'comment', '1', ...selected, '--body', 'Named ' + name, '--allow-write', 'issueCreateComment'];

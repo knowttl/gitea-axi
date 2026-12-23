@@ -5,7 +5,7 @@ import type { Client } from './transport.js';
 
 export type Row = Record<string, unknown>;
 const vendor = JSON.parse(readFileSync(new URL('../schemas/vendor.json', import.meta.url), 'utf8'));
-const routes: { path: string; method: string; operation: string; effect: string; paginated: boolean; multiSegmentParameters?: string[]; integerParameters: string[]; schema: object | null; requestSchema: object | null }[] = JSON.parse(readFileSync(new URL('../generated/routes.json', import.meta.url), 'utf8'));
+const routes: { path: string; method: string; operation: string; effect: string; body?: 'bytes'; paginated: boolean; multiSegmentParameters?: string[]; integerParameters: string[]; schema: object | null; requestSchema: object | null }[] = JSON.parse(readFileSync(new URL('../generated/routes.json', import.meta.url), 'utf8'));
 routes.sort((a, b) => b.path.replace(/\{[^}]+\}/g, '').length - a.path.replace(/\{[^}]+\}/g, '').length);
 const required: Record<string, string[]> = {
   Issue: ['id', 'number', 'title', 'state'], PullRequest: ['id', 'number', 'title', 'state', 'head', 'base'],
@@ -87,10 +87,8 @@ export function validatePayload(method: string, path: string, payload: unknown) 
 
 export function routeFor(path: string) {
   const route = effectFor('GET', path);
-  if (route?.effect === 'admin') throw new CliError('READ_ONLY', 'Administrative API routes are refused; only metadata reads are available');
-  if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Credential-bearing API routes are refused; only metadata reads are available');
-  if (route?.effect === 'download') throw new CliError('READ_ONLY', 'Text and binary download routes are refused; only JSON metadata reads are available');
-  if (!route || route.effect !== 'read') throw new CliError('READ_ONLY', 'Only classified metadata reads are available');
+  if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Routes that return a credential are refused');
+  if (!route || route.effect !== 'read') throw new CliError('READ_ONLY', 'Only classified reads are available');
   return route;
 }
 
@@ -124,14 +122,13 @@ export function rawPath(input: string, method = 'GET') {
   const path = pathname === '/swagger.v1.json' ? pathname : pathname?.startsWith('/api/v1/') ? pathname : '/api/v1/' + pathname?.replace(/^\//, '');
   const requestPath = path + (query ? '?' + query : '');
   if (method === 'GET') {
-    if (path !== '/swagger.v1.json') routeFor(path);
-    return { path: requestPath, sensitive: false };
+    const route = path === '/swagger.v1.json' ? undefined : routeFor(path);
+    return { path: requestPath, sensitive: false, ...(route?.body ? { body: route.body } : {}) };
   }
   const route = effectFor(method, path);
-  if (route?.effect === 'admin') throw new CliError('READ_ONLY', 'Administrative API routes are refused');
-  if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Credential-bearing API routes are refused');
+  if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Routes that create or return a credential are refused');
   if (route?.effect !== 'write') throw new CliError('READ_ONLY', 'Unclassified API route');
-  return { path: requestPath, sensitive: ['updateRepoSecret', 'deleteRepoSecret', 'updateOrgSecret', 'deleteOrgSecret'].includes(route.operation) };
+  return { path: requestPath, operation: route.operation, sensitive: ['updateRepoSecret', 'deleteRepoSecret', 'updateOrgSecret', 'deleteOrgSecret'].includes(route.operation) };
 }
 
 export async function read(client: Client, path: string, signal?: AbortSignal): Promise<unknown> {
@@ -160,7 +157,13 @@ function nextPage(headers: Headers, path: string, origin: string): string | null
   return rawPath(url.pathname + url.search).path;
 }
 
-export async function rawRead(client: Client, path: string) {
+export async function rawRead(client: Client, path: string, body?: 'bytes') {
+  if (body) {
+    const bytes = (await client.request(path, 'bytes')).data as Buffer;
+    const text = new TextDecoder('utf-8', { fatal: true });
+    try { return { data: text.decode(bytes), encoding: 'utf8', bytes: bytes.byteLength }; }
+    catch { return { data: bytes.toString('base64'), encoding: 'base64', bytes: bytes.byteLength }; }
+  }
   const response = await client.request(path);
   const data = path === '/swagger.v1.json' ? response.data : validate(new URL(path, client.origin).pathname, response.data);
   const count = response.headers.get('x-total-count');

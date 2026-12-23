@@ -207,6 +207,10 @@ export async function main(args: string[]) {
         payload = body;
       }
       if (method !== 'GET' && readOnly()) throw new CliError('READ_ONLY', 'GITEA_AXI_READ_ONLY refuses writes');
+      const hostedWrites = process.env.GITEA_AXI_HOST_WRITE_OPERATIONS;
+      if ('operation' in apiRoute && hostedWrites !== undefined && !hostedWrites.split(',').includes(apiRoute.operation)) {
+        throw new CliError('READ_ONLY', 'Write policy must explicitly allow ' + apiRoute.operation);
+      }
       if (options.input) {
         if (method === 'GET') throw new CliError('USAGE', '--input requires a write method', 2);
         const body = await input(String(options.input));
@@ -235,7 +239,7 @@ export async function main(args: string[]) {
     else if (searching) output = await search(client, path[1]!, positionals[0]!, options);
     else if (operation === 'write reconcile') output = await reconcile(client, positionals[0]!, json);
     else if (apiRoute) {
-      if (method === 'GET') output = await rawRead(client, apiRoute.path);
+      if (method === 'GET') output = await rawRead(client, apiRoute.path, 'body' in apiRoute ? apiRoute.body : undefined);
       else {
         try {
           output = { data: (await client.request(apiRoute.path, false, { method, payload, sensitive: apiRoute.sensitive, raw: true })).data };

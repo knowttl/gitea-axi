@@ -123,6 +123,10 @@ const server = createServer((request, response) => {
   if (mode === 'secret' && url.pathname === '/api/v1/version') body = { version: canary + '|' + encodeURIComponent(canary), access_token: 'other-secret' };
   if (mode === 'envelope' && url.pathname.endsWith('/actions/tasks')) body = [];
   if (url.pathname === base + '/pulls/7.diff') { response.writeHead(200, { 'content-type': 'text/plain' }).end(diffText); return; }
+  if (url.pathname === '/api/v1/admin/users' || url.pathname === '/api/v1/admin/cron/sync') { response.writeHead(403, { 'content-type': 'application/json' }).end('{"message":"user should be the site admin"}'); return; }
+  if (url.pathname.startsWith('/api/v1/admin/emails')) { response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify([{ email: 'user@example.test', user_id: 1, username: 'sample', verified: true, primary: true }])); return; }
+  if (url.pathname === base + '/archive/main.zip') { response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(Buffer.from([0x50, 0x4b, 0xff, 0x00])); return; }
+  if (/\/(?:raw|media)\/|\.(?:diff|patch)$/.test(url.pathname)) { response.writeHead(200, { 'content-type': 'text/plain' }).end('text ' + url.pathname.split('/').at(-1)); return; }
   if (body === undefined) { response.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"unknown fake route"}'); return; }
   response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   if (url.pathname.endsWith('/statuses')) server.emit('check-read');
@@ -349,21 +353,31 @@ try {
     assert.equal((await invoke(['api', 'POST', base + '/contents/src/main.ts', '--field', 'content=eA=='], 1, {}, false)).error.code, 'READ_ONLY');
     assert.equal(requests.length, beforePathRefusals);
     const before = requests.length;
-    for (const path of ['user/applications/oauth2/1', 'repos/o/r/hooks/1']) {
+    for (const path of ['user/applications/oauth2/1', 'repos/o/r/hooks/1', 'admin/hooks', 'admin/runners/registration-token']) {
       const refusal = await invoke(['api', path], 1);
       assert.equal(refusal.error.code, 'READ_ONLY');
-      assert.match(refusal.error.reason, /Credential-bearing API routes are refused/);
+      assert.match(refusal.error.reason, /Routes that return a credential are refused/);
     }
-    for (const path of ['admin/emails', 'admin/emails/search', 'admin/users']) {
-      const refusal = await invoke(['api', path], 1);
-      assert.equal(refusal.error.code, 'READ_ONLY');
-      assert.match(refusal.error.reason, /Administrative API routes are refused/);
+    for (const args of [['api', 'POST', 'admin/users', '--raw-field', 'username=synthetic'], ['api', 'POST', 'admin/users/sample/keys', '--raw-field', 'title=synthetic']]) {
+      assert.match((await invoke(args, 1)).error.reason, /Routes that create or return a credential are refused/);
     }
-    for (const path of ['repos/o/r/git/commits/abc123.diff', 'repos/o/r/pulls/7.diff', 'repos/o/r/pulls/7.patch', 'repos/o/r/media/file.txt', 'repos/o/r/raw/file.txt', 'repos/o/r/archive/main.zip', 'repos/o/r/archive/main.tar.gz']) {
-      const refusal = await invoke(['api', path], 1);
-      assert.equal(refusal.error.code, 'READ_ONLY');
-      assert.match(refusal.error.reason, /only JSON metadata reads are available/);
+    assert.equal(requests.length, before);
+    // Gitea's site-admin check decides administrative routes, and its refusal is passed on.
+    for (const args of [['api', 'admin/users'], ['api', 'POST', 'admin/cron/sync']]) {
+      const sent = requests.length;
+      const refusal = await invoke(args, 1);
+      assert.equal(refusal.error.code, 'PERMISSION_DENIED');
+      assert.match(refusal.error.reason, /HTTP 403: user should be the site admin/);
+      assert.equal(requests.length, sent + 1);
     }
+    for (const path of ['admin/emails', 'admin/emails/search']) assert.deepEqual((await invoke(['api', path])).data, [{ email: 'user@example.test', user_id: 1, username: 'sample', verified: true, primary: true }]);
+    for (const path of ['git/commits/abc123.diff', 'pulls/7.patch', 'media/file.txt', 'raw/file.txt', 'raw/src/main.ts']) {
+      const output = await invoke(['api', base + '/' + path, '--json']);
+      assert.deepEqual([output.data, output.encoding], ['text ' + path.split('/').at(-1), 'utf8']);
+    }
+    const archive = await invoke(['api', base + '/archive/main.zip', '--json']);
+    assert.deepEqual([archive.data, archive.encoding, archive.bytes], [Buffer.from([0x50, 0x4b, 0xff, 0x00]).toString('base64'), 'base64', 4]);
+    const afterAllowed = requests.length;
     // Unsafe and unclassified paths are refused by hosted admission before CLI execution.
     for (const [path, exitCode, errorCode, admissionCode] of [
       ['https://foreign.test/api/v1/user', 2, 'USAGE', 'INVALID_INPUT'], ['../user', 2, 'USAGE', 'INVALID_INPUT'],
@@ -374,7 +388,7 @@ try {
       assert.equal((await invoke(['api', path], exitCode, {}, false)).error.code, errorCode);
       if (host) report.hostedRefusals.push({ args: ['api', path], response: await host.refuse(['api', path], admissionCode) });
     }
-    assert.equal(requests.length, before);
+    assert.equal(requests.length, afterAllowed);
     for (const [failure, code] of [['missing', 'INVALID_RESPONSE'], ['wrong-type', 'INVALID_RESPONSE'], ['malformed', 'INVALID_RESPONSE'], ['html', 'INVALID_RESPONSE'], ['401', 'AUTH_REQUIRED'], ['403', 'PERMISSION_DENIED'], ['404', 'NOT_FOUND_OR_HIDDEN'], ['429', 'RATE_LIMITED'], ['redirect', 'TRANSPORT_ERROR']] as const) {
       mode = failure; assert.equal((await invoke(['api', 'repos/sample/demo'], 1)).error.code, code);
     }
