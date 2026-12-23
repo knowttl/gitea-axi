@@ -14,7 +14,7 @@ import { verifyWorkflow } from './repo-workflows.js';
 import type { WorkflowVerification } from './repo-workflows.js';
 import { actionValues, verifyValue } from './action-values.js';
 import { verifyUploads } from './attachments.js';
-import { controlText } from './credentials.js';
+import { controlText, hostedCall } from './credentials.js';
 import { writeOutput } from './output.js';
 
 export interface WriteStep { method: string; path: string; payload?: unknown; local?: string; createdPull?: true; assetParent?: number; upload?: { name: string; type: string; base64: string; sha256: string; size: number } }
@@ -167,7 +167,7 @@ export async function write(client: Client, identity: { writes?: { allowWrites: 
     if (!executeLocal || !/^gitea\.local\.(?:clone|checkout|revert|composite|stack\.(?:init|add|checkout|push|submit|sync|rebase|continue|abort|link|unstack|merge))$/.test(step.local ?? '')) {
       throw new CliError('READ_ONLY', 'Unclassified local effect');
     }
-    if (process.env.GITEA_AXI_HOST_WRITE_OPERATIONS !== undefined || process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined) {
+    if (hostedCall()) {
       throw new CliError('READ_ONLY', 'Workspace effects are standalone only');
     }
     return { operation: step.local! };

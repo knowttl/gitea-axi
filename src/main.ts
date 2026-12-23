@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { commands } from './registry.js';
 import { CliError } from './error.js';
 import { readRepository } from './repository.js';
-import { configPath, credentials, profileList, registerSecret } from './credentials.js';
+import { configPath, credentials, hostedCall, profileList, registerSecret } from './credentials.js';
 import { Client } from './transport.js';
 import { collect, object, rawPath, rawRead, read } from './api.js';
 import { boundedList, issueFields, listIssues, listOptions, positive, prFields, repository, selectedFields, view, watchChecks } from './reads.js';
@@ -109,7 +109,7 @@ export async function main(args: string[]) {
     }
     if (operation === 'setup hooks') {
       if (positionals.length) throw new CliError('USAGE', 'Unexpected positional argument', 2);
-      if (process.env.GITEA_AXI_PROFILE === 'artium' || process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined) throw new CliError('READ_ONLY', 'Hosted calls refuse hook installation');
+      if (hostedCall()) throw new CliError('READ_ONLY', 'Hosted calls refuse hook installation');
       print((await import('./hooks.js')).setupHooks());
       return;
     }

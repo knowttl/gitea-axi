@@ -16,7 +16,7 @@
   "output": "Numeric fullDatabaseId is distinct from an unavailable GraphQL node id. statusCheckRollup explicitly identifies partial commit statuses. Command and flag acceptance do not count as complete semantic parity.",
   "selection": "-R aliases --repo. Hostname/GH_HOST selects only matching configured profiles and applies exact tokenOrigin and HTTP policy before secret resolution. Hosted invocations refuse credential/configuration overrides.",
   "discovery": "See docs/catalogue-contract.md#generation-and-verification for the current discovery generation contract. A disposable source-registry drift fails the real freshness command; regeneration publishes the added command in help, skill and inventory.",
-  "effects": "Hook installation/repair, update and update --check refuse before configuration writes, credential resolution, network requests or package installation. Existing write workflows retain their shared effect policy, confirmation binding and secret-free journal.",
+  "effects": "Hook installation and repair use the shared axi-sdk-js installer on a private staging copy, validate every result and replace changed agent files atomically. Update and update --check refuse before configuration writes, credential resolution, network requests or package installation. Existing write workflows retain their shared effect policy, confirmation binding and secret-free journal.",
   "artium": {
     "fixtureRevision": "7a76e2c189c97c6fae4099830256d0d7fd1149b7",
     "manifestSha256": "054f2e62f0f5281fbb5cf1efd74eefdb47ce2481b5e080cd54901929f76ea628",
@@ -25,10 +25,9 @@
     "reports": "Opt-in reports retain exact source HEAD, fixture revision, manifest digest, package digest, invocations and results outside the public repository. Without fixture selectors the configured npm test command explicitly skips Artium with a reason."
   },
   "pending": {
-    "C096": "Hook installation, native paths, escaping and idempotent repair; no supported-agent configuration schema is established by the retained capture.",
     "C121": "Exact baseline dashboard sections/defaults; the owned bounded dashboard remains available without claiming baseline parity.",
     "C122-C123": "Distribution channel, check-only distribution journey, update installation, integrity and rollback checks; no update channel is invented.",
-    "CS005-CS007": "Native hook configuration ownership and interrupted hook writes remain pending with installation; no configuration write is performed by a gap refusal.",
+    "CS005-CS007": "Relocated agent configuration directories (CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_CONFIG_HOME) are not followed. The recorded Artium results predate hook installation.",
     "CX007-OP066": "Atomic stale-head rejection and review event semantics remain unresolved; gap refusal is disclosure, not successful review posting.",
     "nativeWindows": "pending",
     "liveCommissioning": "pending"

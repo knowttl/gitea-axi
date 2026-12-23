@@ -34,6 +34,10 @@ The SDK defines the agent targets (Claude Code and Codex SessionStart JSON, the 
 The registered command is the absolute `gitea-axi-hook` path or its PATH name.
 Setup refuses paths that would need shell quoting, so no escaping is required.
 The hook reads local profile configuration only.
+The SDK edits a private staging copy of the home-directory files.
+Setup validates every staged result, including a parsed comparison of Codex `config.toml` that allows only `features.hooks` to change.
+It then replaces each changed file atomically, refusing if a file changed meanwhile.
+Relocated configuration directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`) are not followed.
 C121's root help establishes the dashboard but not its exact sections and limits.
 C122/C123 establish upgrade and check-only purposes but not distribution ownership, integrity, rollback or exact check semantics.
 The SDK updater runs `npm install -g <package>@latest` with no rollback, and the documented `npx -y` invocation already runs the latest published version.
@@ -57,6 +61,7 @@ Run `node scripts/verify.ts --task S6.3` and `node scripts/verify.ts --task S6.4
 These checks install an immutable tarball offline, exercise the actual bin, enumerate the retained command/flag outcomes and exercise safe gap refusals.
 S6.3 reuses the existing S2.3 installed journeys to verify all 46 field selections.
 S6.4 registers the installed hook in a disposable agent home, repairs stale and duplicate entries, checks byte-identical reruns and runs the hook offline.
+It also proves refusals leave every agent file unchanged for malformed, dotted, inline and multiline TOML, malformed or non-list JSON, broken links, foreign hooks and hosted variables, and that a failed replacement keeps the original.
 Artium journeys are opt-in via GITEA_AXI_ARTIUM_ROOT and GITEA_AXI_ARTIUM_MANIFEST; their absence is reported as an explicit skip.
 Native Windows and live commissioning remain pending.
 

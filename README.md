@@ -48,6 +48,13 @@ The generated [skill](generated/SKILL.md) is the full command reference for agen
 After `npm install -g @knowttl/gitea-axi`, run `gitea-axi setup hooks` to register session context for Claude Code, Codex and OpenCode through the shared `axi-sdk-js` installer.
 It writes one marker-matched SessionStart entry to `~/.claude/settings.json` and `~/.codex/hooks.json`, enables `[features].hooks` in `~/.codex/config.toml` and adds a managed plugin under `~/.config/opencode/plugins/`.
 Rerunning it repairs stale or duplicate managed entries and leaves unrelated configuration unchanged.
+The shared installer edits a private staging copy first.
+Setup checks every result before it touches a real file, and the Codex `config.toml` result is compared with a TOML parser so only `features.hooks` may change.
+Each changed file is then replaced atomically, keeping its mode, symbolic link and unrelated content.
+Setup refuses, changing nothing, when a file is malformed, a broken link, edited by another hook that mentions `gitea-axi-hook`, or would need any other change.
+The error names the file and the manual step instead.
+If a later replacement fails, the error names the agents already updated.
+Setup uses the home directory only and does not follow `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME`.
 The registered `gitea-axi-hook` reads only local profile configuration, never resolves secrets or contacts Gitea, and always exits zero.
 Setup refuses temporary directories, the npx cache, worktrees and paths that would need shell quoting, because the hook must outlive the install that registered it.
 

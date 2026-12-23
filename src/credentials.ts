@@ -38,6 +38,9 @@ function validateProfile(profile: unknown): asserts profile is Profile {
     error?.keyword === 'required' ? 'set this required field' : 'use a value matching the credential profile schema';
   throw new CliError('CONFIG_INVALID', 'Invalid profile field: ' + (field || 'profile') + '; ' + correction);
 }
+// Hosted runners set any of these, and local effects (workspaces, agent configuration) are standalone only.
+export const hostedCall = () => process.env.GITEA_AXI_PROFILE === 'artium' || process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined ||
+  process.env.GITEA_AXI_HOST_WRITE_OPERATIONS !== undefined;
 const secrets: string[] = [];
 export function registerSecret(value: string) { if (value) secrets.push(value); }
 const controls = new Set<string>();

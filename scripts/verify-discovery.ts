@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
@@ -154,43 +154,91 @@ try {
     await run(process.execPath, ['--import', fileURLToPath(new URL('deny-network.ts', import.meta.url)), 'scripts/verify.ts', '--task', 'S2.3']);
     assertions.push('Existing S2.3 installed journeys verify all 46 selected PR fields, numeric IDs and partial commit status rollups');
   } else {
-    const agents = join(scratch, 'agents'); await mkdir(agents);
-    const agentEnv = { HOME: agents, XDG_CONFIG_HOME: join(agents, '.config') };
+    const agents = join(scratch, 'agents'), staging = join(scratch, 'staging'); await mkdir(agents); await mkdir(staging);
+    const agentEnv = { HOME: agents, XDG_CONFIG_HOME: join(agents, '.config'), TMPDIR: staging };
     const stable = '--import=' + fileURLToPath(new URL('stable-hook-path.ts', import.meta.url));
     const durable = { ...agentEnv, NODE_OPTIONS: [env.NODE_OPTIONS, stable].join(' ') };
     const setup = (code: number, overrides: NodeJS.ProcessEnv = durable) => invoke(['setup', 'hooks'], code, overrides);
-    check('Temporary installs refuse hook registration before agent configuration writes', [((await setup(1, agentEnv)).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
-    check('Worktree builds refuse hook registration', [((await setup(1, { ...durable, GITEA_AXI_TEST_WORKTREE: '1' })).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
-    check('Paths needing shell quoting refuse hook registration', [((await setup(1, { ...durable, GITEA_AXI_TEST_HOOK_PATH: '/opt/gitea axi/dist/gitea-axi-hook.js' })).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
-    check('Hosted calls refuse hook installation', [((await setup(1, { ...durable, GITEA_AXI_CREDENTIAL_REVISION: '{}' })).error as Row).code, await readdir(agents)], ['READ_ONLY', []]);
     const claude = join(agents, '.claude/settings.json'), codexHooks = join(agents, '.codex/hooks.json'), codexConfig = join(agents, '.codex/config.toml');
     const opencode = join(agents, '.config/opencode/plugins/axi-gitea-axi-hook.js');
     const command = '/opt/gitea-axi/dist/gitea-axi-hook.js';
+    async function snapshot(): Promise<Row> {
+      const rows: Row = {};
+      for (const entry of await readdir(agents, { withFileTypes: true, recursive: true })) {
+        const path = join(entry.parentPath, entry.name), info = await lstat(path);
+        rows[path.slice(agents.length + 1)] = info.isSymbolicLink() ? 'link:' + await readlink(path) : info.isFile() ? [info.mode & 0o7777, (await readFile(path)).toString('base64')] : 'directory';
+      }
+      return rows;
+    }
+    async function seed(files: Record<string, string>) {
+      await rm(agents, { recursive: true, force: true }); await mkdir(agents);
+      for (const [name, text] of Object.entries(files)) { await mkdir(dirname(join(agents, name)), { recursive: true }); await writeFile(join(agents, name), text); }
+    }
+    async function refused(name: string, files: Record<string, string>, code = 'HOOK_INSTALL_FAILED', overrides: NodeJS.ProcessEnv = durable, secret?: string) {
+      await seed(files);
+      const before = await snapshot();
+      const output = await setup(1, overrides);
+      check(name + ' refuses and leaves every agent file and staging untouched', [(output.error as Row).code, await snapshot(), await readdir(staging)], [code, before, []]);
+      if (secret) check(name + ' keeps file contents out of the error', JSON.stringify(output).includes(secret), false);
+    }
+    check('Temporary installs refuse hook registration before agent configuration writes', [((await setup(1, agentEnv)).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
+    await refused('Worktree build', {}, 'HOOK_INSTALL_FAILED', { ...durable, GITEA_AXI_TEST_WORKTREE: '1' });
+    await refused('Path needing shell quoting', {}, 'HOOK_INSTALL_FAILED', { ...durable, GITEA_AXI_TEST_HOOK_PATH: '/opt/gitea axi/dist/gitea-axi-hook.js' });
+    for (const variable of ['GITEA_AXI_CREDENTIAL_REVISION', 'GITEA_AXI_HOST_WRITE_OPERATIONS']) await refused('Hosted ' + variable + ' alone', {}, 'READ_ONLY', { ...durable, [variable]: 'synthetic' });
+    const healthy = { '.codex/hooks.json': '{"hooks":{"Stop":[]}}\n', '.config/opencode/plugins/other.js': 'export default {}\n' };
+    for (const [name, text] of [['dotted false', 'features.hooks = false\n'], ['inline table', 'features = { other = true }\n'], ['multiline string containing a table header', 'note = """\n[features]\n"""\n'],
+      ['malformed TOML', 'model = "x"\n[features\n'], ['non-table features', 'features = 1\n']] as const) {
+      await refused('Codex config with ' + name, { ...healthy, '.codex/config.toml': text, '.claude/settings.json': '{"theme":"dark"}\n' });
+    }
+    await refused('Malformed Claude settings', { ...healthy, '.codex/config.toml': 'model = "x"\n', '.claude/settings.json': '{ "private": "CANARY-S6-settings" ' }, 'HOOK_INSTALL_FAILED', durable, 'CANARY-S6-settings');
+    await refused('Non-list Claude SessionStart', { ...healthy, '.claude/settings.json': '{"hooks":{"SessionStart":{"matcher":""}}}\n' });
+    await refused('Foreign hook mentioning the marker', { ...healthy, '.claude/settings.json': JSON.stringify({ hooks: { SessionStart: [{ matcher: '', hooks: [{ type: 'command', command: 'my-gitea-axi-hook-wrapper' }] }] } }) });
+    await refused('Unmanaged OpenCode plugin', { ...healthy, '.config/opencode/plugins/axi-gitea-axi-hook.js': 'export default {}\n' });
+    await seed(healthy); await mkdir(join(agents, '.claude')); await symlink(join(agents, 'missing.json'), claude);
+    const brokenBefore = await snapshot();
+    check('Broken Claude settings symlink refuses untouched', [((await setup(1)).error as Row).code, await snapshot(), await readdir(staging)], ['HOOK_INSTALL_FAILED', brokenBefore, []]);
+    for (const [name, text] of [['dotted', 'features.hooks = true\n'], ['inline', 'features = { hooks = true, other = 1 }\n'], ['table', '# keep this comment\n[features]\nhooks = true\n']] as const) {
+      await seed({ '.codex/config.toml': text });
+      await setup(0);
+      check('Codex hooks already enabled in ' + name + ' form are not edited', await readFile(codexConfig, 'utf8'), text);
+    }
+
+    await seed({});
     const unrelated = { matcher: 'startup', hooks: [{ type: 'command', command: 'other-tool context' }] };
-    await mkdir(join(agents, '.claude')); await mkdir(join(agents, '.codex'));
-    await writeFile(claude, JSON.stringify({ theme: 'dark', hooks: { SessionStart: [unrelated], PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard' }] }] } }));
-    await writeFile(codexConfig, 'model = "example"\n\n[features]\nother = true\n');
+    await mkdir(join(agents, '.claude')); await mkdir(join(agents, '.codex')); await mkdir(join(agents, 'dotfiles'));
+    const linkTarget = join(agents, 'dotfiles/claude-settings.json');
+    await writeFile(linkTarget, JSON.stringify({ theme: 'dark', hooks: { SessionStart: [unrelated], PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard' }] }] } }));
+    await chmod(linkTarget, 0o640);
+    await symlink(linkTarget, claude);
+    await writeFile(codexConfig, '# user comment\nmodel = "example"\n\n[features]\nother = true\n');
     const registered = await setup(0);
-    check('Hook installation reports every agent', { ...(registered.hooks as Row), paths: undefined }, { status: 'installed', claude: true, codex: true, opencode: true, paths: undefined });
+    check('Hook installation reports every agent and the registered command', [(registered.hooks as Row).status, (registered.hooks as Row).command], ['installed', command]);
     const managed = (path: string) => readFile(path, 'utf8').then(text => JSON.parse(text) as { hooks: { SessionStart: { hooks: { command: string }[] }[] } } & Row);
     const sessionStart = { matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] };
     check('Claude receives one valid hook and keeps unrelated settings', await managed(claude),
       { theme: 'dark', hooks: { SessionStart: [unrelated, sessionStart], PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard' }] }] } });
+    check('Claude settings symlink and file mode are kept', [await readlink(claude), (await stat(linkTarget)).mode & 0o7777], [linkTarget, 0o640]);
     check('Codex receives one valid hook', await managed(codexHooks), { hooks: { SessionStart: [sessionStart] } });
-    check('Codex hooks feature is enabled without losing unrelated configuration', await readFile(codexConfig, 'utf8'), 'model = "example"\n\n[features]\nother = true\nhooks = true\n');
+    check('Codex hooks feature is enabled keeping comments and unrelated configuration', await readFile(codexConfig, 'utf8'), '# user comment\nmodel = "example"\n\n[features]\nother = true\nhooks = true\n');
     const plugin = await readFile(opencode, 'utf8');
     check('OpenCode plugin is managed and runs the hook without a shell', [plugin.includes('axi-sdk-js managed opencode plugin: gitea-axi-hook'), plugin.includes('const command = ' + JSON.stringify(command) + ';'), plugin.includes('shell: false')], [true, true, true]);
+    check('No staging or temporary files remain', [await readdir(staging), Object.keys(await snapshot()).filter(name => name.endsWith('.tmp'))], [[], []]);
     const drifted = await managed(claude);
-    drifted.hooks.SessionStart.push({ hooks: [{ command: command + ' --stale' }] } as never, { matcher: '', hooks: [{ type: 'command', command, timeout: 99 }] } as never);
+    drifted.hooks.SessionStart.push({ hooks: [{ command: '/usr/lib/node_modules/@knowttl/gitea-axi/dist/gitea-axi-hook.js' }] } as never, { matcher: '', hooks: [{ type: 'command', command, timeout: 99 }] } as never);
     await writeFile(claude, JSON.stringify(drifted));
     await setup(0);
     check('Repair removes duplicate and stale managed hooks and keeps unrelated ones', (await managed(claude)).hooks.SessionStart, [unrelated, { matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }]);
-    const files = [claude, codexHooks, codexConfig, opencode];
-    const before = await Promise.all(files.map(path => readFile(path)));
+    const installedFiles = await snapshot();
     await setup(0);
-    check('Repeating setup changes no agent configuration bytes', await Promise.all(files.map(path => readFile(path))), before);
-    await writeFile(claude, '{ not json');
-    check('Malformed agent configuration fails explicitly and stays untouched', [((await setup(1)).error as Row).code, await readFile(claude, 'utf8')], ['HOOK_INSTALL_FAILED', '{ not json']);
+    check('Repeating setup changes no agent configuration bytes', await snapshot(), installedFiles);
+
+    await seed({ '.codex/config.toml': 'model = "x"\n' });
+    await chmod(join(agents, '.codex'), 0o500);
+    const blocked = await setup(1);
+    await chmod(join(agents, '.codex'), 0o700);
+    check('A failed replacement names the changed agent and keeps the original', [(blocked.error as Row).code, String((blocked.error as Row).reason).includes('Already updated: claude'),
+      await readFile(codexConfig, 'utf8'), await readdir(join(agents, '.codex')), await readdir(staging)], ['HOOK_INSTALL_FAILED', true, 'model = "x"\n', ['config.toml'], []]);
+
     const hook = join(bin, '../gitea-axi-hook.js');
     const beforeHook = requests.length;
     const summary = decode(await run(process.execPath, [hook], scratch, { ...env, ...agentEnv, GITEA_AXI_CONFIG: config })) as Row;
