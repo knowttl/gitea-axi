@@ -110,7 +110,7 @@ try {
     const help = await invoke([...path.split(' '), '--help']);
     const flags = (help.flags as Row[]).map(flag => flag.flag);
     check(row.id + ' exposes captured flags in installed help', row.flags.every(flag => flags.includes(flag.name === '-X' ? '--method' : flag.name)), true);
-    if ((task === 'S6.3' && command.gap) || (task === 'S6.4' && ['setup hooks', 'update'].includes(path))) {
+    if ((task === 'S6.3' && command.gap) || (task === 'S6.4' && path === 'update')) {
       const before = requests.length;
       check(row.id + ' refuses before credentials or requests', ((await invoke(row.path.split(' '), 1)).error as Row).code, 'CAPABILITY_GAP');
       check(row.id + ' makes no request', requests.length, before);
@@ -154,6 +154,51 @@ try {
     await run(process.execPath, ['--import', fileURLToPath(new URL('deny-network.ts', import.meta.url)), 'scripts/verify.ts', '--task', 'S2.3']);
     assertions.push('Existing S2.3 installed journeys verify all 46 selected PR fields, numeric IDs and partial commit status rollups');
   } else {
+    const agents = join(scratch, 'agents'); await mkdir(agents);
+    const agentEnv = { HOME: agents, XDG_CONFIG_HOME: join(agents, '.config') };
+    const stable = '--import=' + fileURLToPath(new URL('stable-hook-path.ts', import.meta.url));
+    const durable = { ...agentEnv, NODE_OPTIONS: [env.NODE_OPTIONS, stable].join(' ') };
+    const setup = (code: number, overrides: NodeJS.ProcessEnv = durable) => invoke(['setup', 'hooks'], code, overrides);
+    check('Temporary installs refuse hook registration before agent configuration writes', [((await setup(1, agentEnv)).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
+    check('Worktree builds refuse hook registration', [((await setup(1, { ...durable, GITEA_AXI_TEST_WORKTREE: '1' })).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
+    check('Paths needing shell quoting refuse hook registration', [((await setup(1, { ...durable, GITEA_AXI_TEST_HOOK_PATH: '/opt/gitea axi/dist/gitea-axi-hook.js' })).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
+    check('Hosted calls refuse hook installation', [((await setup(1, { ...durable, GITEA_AXI_CREDENTIAL_REVISION: '{}' })).error as Row).code, await readdir(agents)], ['READ_ONLY', []]);
+    const claude = join(agents, '.claude/settings.json'), codexHooks = join(agents, '.codex/hooks.json'), codexConfig = join(agents, '.codex/config.toml');
+    const opencode = join(agents, '.config/opencode/plugins/axi-gitea-axi-hook.js');
+    const command = '/opt/gitea-axi/dist/gitea-axi-hook.js';
+    const unrelated = { matcher: 'startup', hooks: [{ type: 'command', command: 'other-tool context' }] };
+    await mkdir(join(agents, '.claude')); await mkdir(join(agents, '.codex'));
+    await writeFile(claude, JSON.stringify({ theme: 'dark', hooks: { SessionStart: [unrelated], PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard' }] }] } }));
+    await writeFile(codexConfig, 'model = "example"\n\n[features]\nother = true\n');
+    const registered = await setup(0);
+    check('Hook installation reports every agent', { ...(registered.hooks as Row), paths: undefined }, { status: 'installed', claude: true, codex: true, opencode: true, paths: undefined });
+    const managed = (path: string) => readFile(path, 'utf8').then(text => JSON.parse(text) as { hooks: { SessionStart: { hooks: { command: string }[] }[] } } & Row);
+    const sessionStart = { matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] };
+    check('Claude receives one valid hook and keeps unrelated settings', await managed(claude),
+      { theme: 'dark', hooks: { SessionStart: [unrelated, sessionStart], PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard' }] }] } });
+    check('Codex receives one valid hook', await managed(codexHooks), { hooks: { SessionStart: [sessionStart] } });
+    check('Codex hooks feature is enabled without losing unrelated configuration', await readFile(codexConfig, 'utf8'), 'model = "example"\n\n[features]\nother = true\nhooks = true\n');
+    const plugin = await readFile(opencode, 'utf8');
+    check('OpenCode plugin is managed and runs the hook without a shell', [plugin.includes('axi-sdk-js managed opencode plugin: gitea-axi-hook'), plugin.includes('const command = ' + JSON.stringify(command) + ';'), plugin.includes('shell: false')], [true, true, true]);
+    const drifted = await managed(claude);
+    drifted.hooks.SessionStart.push({ hooks: [{ command: command + ' --stale' }] } as never, { matcher: '', hooks: [{ type: 'command', command, timeout: 99 }] } as never);
+    await writeFile(claude, JSON.stringify(drifted));
+    await setup(0);
+    check('Repair removes duplicate and stale managed hooks and keeps unrelated ones', (await managed(claude)).hooks.SessionStart, [unrelated, { matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }]);
+    const files = [claude, codexHooks, codexConfig, opencode];
+    const before = await Promise.all(files.map(path => readFile(path)));
+    await setup(0);
+    check('Repeating setup changes no agent configuration bytes', await Promise.all(files.map(path => readFile(path))), before);
+    await writeFile(claude, '{ not json');
+    check('Malformed agent configuration fails explicitly and stays untouched', [((await setup(1)).error as Row).code, await readFile(claude, 'utf8')], ['HOOK_INSTALL_FAILED', '{ not json']);
+    const hook = join(bin, '../gitea-axi-hook.js');
+    const beforeHook = requests.length;
+    const summary = decode(await run(process.execPath, [hook], scratch, { ...env, ...agentEnv, GITEA_AXI_CONFIG: config })) as Row;
+    check('Session hook reports local profiles without credentials or requests', [summary.gitea, summary.profiles, requests.length],
+      ['configured', [{ name: 'test', default: false }, { name: 'other', default: true }], beforeHook]);
+    check('Session hook reports missing configuration and exits zero', (decode(await run(process.execPath, [hook], scratch, { ...env, ...agentEnv })) as Row).gitea, 'not configured');
+    await writeFile(join(scratch, 'broken.json'), '{', { mode: 0o600 });
+    check('Session hook reports invalid configuration and exits zero', (decode(await run(process.execPath, [hook], scratch, { ...env, ...agentEnv, GITEA_AXI_CONFIG: join(scratch, 'broken.json') })) as Row).gitea, 'configuration unavailable');
     const pkg = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8')) as { version: string };
     for (const flag of ['--version', '-v', '-V']) check('Offline version alias ' + flag, await run(process.execPath, [bin, flag], scratch, env), pkg.version + '\n');
     const copy = join(scratch, 'freshness'); await mkdir(copy);
@@ -193,7 +238,7 @@ try {
   await writeFile(report, JSON.stringify({ task, result, sourceHead: (await run('git', ['-C', root, 'rev-parse', 'HEAD'])).trim(), packageSha256, assertions, invocations, requests, coverage, artium: fixture,
     operations: operationIds.map(id => 'OP-' + id), outcomes: operationIds.map(id => 'AC-' + id),
     credentialCases: task === 'S6.4' ? ['CS-005', 'CS-007', 'CS-009'] : [], crossCuttingCases: task === 'S6.3' ? ['CX-007'] : [],
-    pending: ['C096 hook installation/repair', 'C121 baseline dashboard sections', 'C122/C123 updater installation/integrity/rollback and distribution check', 'native Windows', 'live commissioning'] }, null, 2));
+    pending: ['C121 baseline dashboard sections', 'C122/C123 updater installation/integrity/rollback and distribution check', 'native Windows', 'live commissioning'] }, null, 2));
   console.log(task + ' ' + result + '; Artium: ' + (host ? result : fixture) + '; report: ' + report);
   await rm(scratch, { recursive: true, force: true });
 }

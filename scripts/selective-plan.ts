@@ -144,6 +144,8 @@ export const SELECTIVE_TARGETS: Readonly<Record<string, SelectiveTarget>> = {
   'src/git.ts': { modules: ['verify-git'], tasks: ['S6.1', 'S6.2'] },
   'src/local-workflows.ts': { tasks: ['S6.1', 'S6.2'] },
   'src/stacks.ts': { tasks: ['S6.2'] },
+  'src/hooks.ts': { tasks: ['S6.4'] },
+  'src/gitea-axi-hook.ts': { modules: ['verify-package'], tasks: ['S6.4'] },
   'scripts/runtime-support.ts': { modules: ['verify-runtime'], tasks: ['S1.1'] },
   'scripts/verify-runtime.ts': { modules: ['verify-runtime'] },
   'scripts/verify-selective.ts': { modules: ['verify-selective'] },
@@ -160,6 +162,7 @@ export const SELECTIVE_TARGETS: Readonly<Record<string, SelectiveTarget>> = {
   'scripts/verify-stage-five.ts': { tasks: ['S5.1', 'S5.2'] },
   'scripts/verify-local.ts': { tasks: ['S6.1', 'S6.2'] },
   'scripts/verify-discovery.ts': { tasks: ['S6.3', 'S6.4'] },
+  'scripts/stable-hook-path.ts': { tasks: ['S6.4'] },
 };
 
 const docsExactSet = new Set<string>(DOCS_EXACT);
