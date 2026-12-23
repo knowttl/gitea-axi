@@ -243,6 +243,11 @@ try {
     check('A failed replacement names the changed agent and keeps the original', [(blocked.error as Row).code, String((blocked.error as Row).reason).includes('Already updated: claude'),
       await readFile(codexConfig, 'utf8'), await readdir(join(agents, '.codex')), await readdir(staging)], ['HOOK_INSTALL_FAILED', true, 'model = "x"\n', ['config.toml'], []]);
 
+    const large = { theme: 'dark', padding: 'x'.repeat(200) };
+    await seed({ '.claude/settings.json': JSON.stringify(large) + '\n' });
+    await setup(0, { ...durable, GITEA_AXI_TEST_SHORT_WRITES: '1' });
+    check('Short writes never truncate agent configuration', await managed(claude), { ...large, hooks: { SessionStart: [sessionStart] } });
+
     const hook = join(bin, '../gitea-axi-hook.js');
     const beforeHook = requests.length;
     const summary = decode(await run(process.execPath, [hook], scratch, { ...env, ...agentEnv, GITEA_AXI_CONFIG: config })) as Row;

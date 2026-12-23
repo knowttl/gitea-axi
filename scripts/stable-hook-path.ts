@@ -11,4 +11,9 @@ if (process.env.GITEA_AXI_TEST_WORKTREE === '1') {
   fs.existsSync = path => String(path) === marker || existsSync(path);
   Object.assign(fs, { statSync: (path: fs.PathLike, options?: never) => String(path) === marker ? { isFile: (): boolean => true } : statSync(path, options) });
 }
+if (process.env.GITEA_AXI_TEST_SHORT_WRITES === '1') {
+  // A nearly full file system can write part of a buffer without raising an error.
+  const { writeSync } = fs;
+  Object.assign(fs, { writeSync: (file: number, bytes: Buffer, offset = 0, length = bytes.byteLength - offset, position: number | null = null) => writeSync(file, bytes, offset, Math.min(length, 16), position) });
+}
 syncBuiltinESMExports();
