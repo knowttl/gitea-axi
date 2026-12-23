@@ -25,16 +25,27 @@ See the [README](../README.md) for repository selectors, profile selection and h
 ## Pending hooks and updater contracts
 
 Scope amendment: firstmate decision `gitea-s6-3-semantics`.
-S6.4 hook install/repair (C096) and update installation/rollback (C122/C123) are deferred because no retained evidence defines agent targets, escaping or an update channel; they ship as explicit refusals and remain pending acceptance items.
+Update installation/rollback (C122/C123) is deferred because no retained evidence defines an update channel with integrity and rollback.
+It ships as an explicit refusal and remains a pending acceptance item.
 Public follow-up: https://github.com/knowttl/gitea-axi/issues/38
 
-C096's retained setup help establishes agent SessionStart hooks but no supported agent path, configuration schema or repair contract.
+C096 hook installation and repair now use `installSessionStartHooks` and `sessionStartHookStatus` from the shared `axi-sdk-js` package, the same mechanism the sibling AXI tools use.
+The SDK defines the agent targets (Claude Code and Codex SessionStart JSON, the Codex `[features].hooks` flag and an OpenCode plugin), marker-matched repair and preservation of unrelated configuration.
+The registered command is the absolute `gitea-axi-hook` path or its PATH name.
+Setup refuses paths that would need shell quoting, so no escaping is required.
+The hook reads local profile configuration only.
+The SDK edits a private staging copy of the home-directory files.
+Setup validates every staged result, including a parsed comparison of Codex `config.toml` that allows only `features.hooks` to change.
+It then replaces each changed file atomically, refusing if a file changed meanwhile.
+Relocated configuration directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`) are not followed.
 C121's root help establishes the dashboard but not its exact sections and limits.
 C122/C123 establish upgrade and check-only purposes but not distribution ownership, integrity, rollback or exact check semantics.
-`setup hooks`, `update` and `update --check` therefore return explicit compatibility gaps before credential resolution, configuration writes, package installation or network access.
-The existing bounded repository dashboard is an owned interface; baseline dashboard parity remains pending.
-Hook installation/idempotent repair and updater installation/integrity/rollback/check-only distribution journeys remain pending.
-No agent paths, update channel, repository webhooks or telemetry are introduced.
+The SDK updater runs `npm install -g <package>@latest` with no rollback, and the documented `npx -y` invocation already runs the latest published version.
+`update` and `update --check` therefore return explicit compatibility gaps before credential resolution, configuration writes, package installation or network access.
+The existing bounded repository dashboard is an owned interface.
+Baseline dashboard parity remains pending.
+Updater installation/integrity/rollback/check-only distribution journeys remain pending.
+No update channel, repository webhooks or telemetry are introduced.
 
 ## Generation and verification
 
@@ -49,6 +60,8 @@ The generated skill uses noninteractive npm package invocations and contains no 
 Run `node scripts/verify.ts --task S6.3` and `node scripts/verify.ts --task S6.4` under the process-level outbound network deny.
 These checks install an immutable tarball offline, exercise the actual bin, enumerate the retained command/flag outcomes and exercise safe gap refusals.
 S6.3 reuses the existing S2.3 installed journeys to verify all 46 field selections.
+S6.4 registers the installed hook in a disposable agent home, repairs stale and duplicate entries, checks byte-identical reruns and runs the hook offline.
+It also proves refusals leave every agent file unchanged for malformed, dotted, inline and multiline TOML, malformed or non-list JSON, broken links, foreign hooks and hosted variables, and that a failed replacement keeps the original.
 Artium journeys are opt-in via GITEA_AXI_ARTIUM_ROOT and GITEA_AXI_ARTIUM_MANIFEST; their absence is reported as an explicit skip.
 Native Windows and live commissioning remain pending.
 

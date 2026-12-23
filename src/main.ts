@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { commands } from './registry.js';
 import { CliError } from './error.js';
 import { readRepository } from './repository.js';
-import { configPath, credentials, profileList, registerSecret } from './credentials.js';
+import { configPath, credentials, hostedCall, profileList, registerSecret } from './credentials.js';
 import { Client } from './transport.js';
 import { collect, object, rawPath, rawRead, read } from './api.js';
 import { boundedList, issueFields, listIssues, listOptions, positive, prFields, repository, selectedFields, view, watchChecks } from './reads.js';
@@ -88,7 +88,7 @@ export async function main(args: string[]) {
       print({ bin: process.argv[1], description: command.description, command: 'gitea-axi ' + operation,
         flags: Object.entries(command.flags).map(([name, flag]) => ({ flag: '--' + name, ...flag })),
         ...(operation === 'dashboard' ? { commands: commands.map(command => command.path.join(' ')) } : {}),
-        examples: operation === 'api' ? ['gitea-axi api GET repos/OWNER/NAME', 'gitea-axi api version'] :
+        examples: operation === 'api' ? ['gitea-axi api GET repos/OWNER/NAME', 'gitea-axi api version'] : operation === 'setup hooks' ? ['gitea-axi setup hooks', 'gitea-axi setup hooks --help'] :
           [`gitea-axi ${operation} --help`, `gitea-axi ${operation} --profile <name>`] });
       return;
     }
@@ -106,6 +106,12 @@ export async function main(args: string[]) {
     if ((process.env.GITEA_AXI_PROFILE === 'artium' || process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined) &&
         ['origin', 'profile', 'config', 'hostname', 'allow-insecure-http'].some(name => options[name] !== undefined)) {
       throw new CliError('READ_ONLY', 'Hosted calls refuse credential and configuration overrides');
+    }
+    if (operation === 'setup hooks') {
+      if (positionals.length) throw new CliError('USAGE', 'Unexpected positional argument', 2);
+      if (hostedCall()) throw new CliError('READ_ONLY', 'Hosted calls refuse hook installation');
+      print((await import('./hooks.js')).setupHooks());
+      return;
     }
     if (isLocal(operation, options)) {
       validateLocal(operation, options);

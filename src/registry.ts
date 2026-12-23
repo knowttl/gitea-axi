@@ -157,6 +157,7 @@ for (const command of commands) {
   if (['repo create', 'repo fork'].includes(command.path.join(' '))) Object.assign(command.flags, workspace);
 }
 
+commands.push({ path: ['setup', 'hooks'], description: 'Install or repair gitea-axi SessionStart context hooks for Claude Code, Codex and OpenCode', flags: { help: globalFlags.help, json: globalFlags.json }, effect: 'local-write' });
 commands.push({ path: ['capabilities'], description: 'Inspect all baseline command IDs, flags, globals and PR fields without claiming full parity', flags: { help: globalFlags.help, json: globalFlags.json }, effect: 'local-read' });
 const refusedFlags: [string, string[]][] = [
   ['repo create', ['internal']],

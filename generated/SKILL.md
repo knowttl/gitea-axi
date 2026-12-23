@@ -13,7 +13,8 @@ Classified raw `api` writes need no grant, preview or confirmation.
 Administrative, credential-bearing and unclassified routes stay refused.
 Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
 Raw write bodies use JSON. Use named upload commands for attachments.
-Hook installation and updates remain compatibility gaps; hosted calls refuse configuration overrides.
+After a global install, `gitea-axi setup hooks` registers local-only session context for Claude Code, Codex and OpenCode.
+Updates remain a compatibility gap. Hosted calls refuse hook installation and configuration overrides.
 
 - `npx -y @knowttl/gitea-axi repo view --help`
 - `npx -y @knowttl/gitea-axi issue download --help`
@@ -107,6 +108,7 @@ Hook installation and updates remain compatibility gaps; hosted calls refuse con
 - `npx -y @knowttl/gitea-axi repo clone --help`
 - `npx -y @knowttl/gitea-axi pr checkout --help`
 - `npx -y @knowttl/gitea-axi pr revert --help`
+- `npx -y @knowttl/gitea-axi setup hooks --help`
 - `npx -y @knowttl/gitea-axi capabilities --help`
 - `npx -y @knowttl/gitea-axi discussion list --help` (compatibility gap)
 - `npx -y @knowttl/gitea-axi discussion view --help` (compatibility gap)
@@ -141,5 +143,4 @@ Hook installation and updates remain compatibility gaps; hosted calls refuse con
 - `npx -y @knowttl/gitea-axi project close --help` (compatibility gap)
 - `npx -y @knowttl/gitea-axi project copy --help` (compatibility gap)
 - `npx -y @knowttl/gitea-axi project delete --help` (compatibility gap)
-- `npx -y @knowttl/gitea-axi setup hooks --help` (compatibility gap)
 - `npx -y @knowttl/gitea-axi update --help` (compatibility gap)

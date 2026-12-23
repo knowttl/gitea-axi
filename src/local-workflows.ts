@@ -3,6 +3,7 @@ import { mkdir, open, readdir, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { Git } from './git.js';
 import { CliError } from './error.js';
+import { hostedCall } from './credentials.js';
 import { collect, object, read, resolveCommit } from './api.js';
 import { repoPath, repositoryPlan, validateRepositoryWorkflow } from './repo-workflows.js';
 import { verifyPull } from './pulls.js';
@@ -24,7 +25,7 @@ export function isLocal(operation: string, options: Options) {
 }
 
 export function validateLocal(operation: string, options: Options) {
-  if (process.env.GITEA_AXI_HOST_WRITE_OPERATIONS !== undefined || process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined) {
+  if (hostedCall()) {
     throw new CliError('READ_ONLY', 'Workspace workflows are standalone only');
   }
   if (operation === 'repo create' && (!options.source || !options.push || options.clone)) usage('Workspace repository creation requires --source and --push without --clone');

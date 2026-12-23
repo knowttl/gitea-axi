@@ -4262,6 +4262,17 @@ commands[128]:
         type: string
         description: Execute the unchanged preview confirmation ID once
     effect: local-write
+  - path[2]: setup,hooks
+    description: "Install or repair gitea-axi SessionStart context hooks for Claude Code, Codex and OpenCode"
+    flags:
+      help:
+        type: boolean
+        default: false
+        description: Show command help
+      json:
+        type: boolean
+        description: "Emit JSON instead of TOON; help follows this format, version remains plain text"
+    effect: local-write
   - path[1]: capabilities
     description: "Inspect all baseline command IDs, flags, globals and PR fields without claiming full parity"
     flags:
@@ -5690,39 +5701,6 @@ commands[128]:
         gap: "--owner has no implemented compatibility contract for project delete on Gitea 1.23.4; see capabilities for the retained baseline outcome"
     effect: gap
     gap: "No corresponding discussion, gist or Projects v2 API is documented in the retained Gitea 1.23.4 or 1.24.0 specifications"
-  - path[2]: setup,hooks
-    description: setup hooks (compatibility gap)
-    flags:
-      json:
-        type: boolean
-        description: "Emit JSON instead of TOON; help follows this format, version remains plain text"
-      origin:
-        type: string
-        default: selected profile
-        description: Gitea origin; HTTPS by default
-      "allow-insecure-http":
-        type: boolean
-        default: false
-        description: Allow HTTP only for the explicitly selected origin
-      help:
-        type: boolean
-        default: false
-        description: Show command help
-      config:
-        type: string
-        description: Absolute configuration path
-      profile:
-        type: string
-        description: Select one file profile
-      hostname:
-        type: string
-        description: "Select exactly one matching configured host:port; otherwise GH_HOST"
-      repo:
-        type: string
-        short: R
-        description: OWNER/NAME; otherwise a matching local origin remote
-    effect: gap
-    gap: "C096: retained gh-axi 0.1.46 help does not specify supported agent paths, configuration schemas or repair semantics; hook installation remains pending"
   - path[1]: update
     description: update (compatibility gap)
     flags:
