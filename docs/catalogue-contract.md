@@ -22,12 +22,11 @@ No command is counted as full baseline parity.
 
 See the [README](../README.md) for repository selectors, profile selection and hosted credential restrictions, including root-level `-R` and search `--hostname` support.
 
-## Pending hooks and updater contracts
+## Hooks and updater contracts
 
 Scope amendment: firstmate decision `gitea-s6-3-semantics`.
-Update installation/rollback (C122/C123) is deferred because no retained evidence defines an update channel with integrity and rollback.
-It ships as an explicit refusal and remains a pending acceptance item.
-Public follow-up: https://github.com/knowttl/gitea-axi/issues/38
+Update installation/rollback (C122/C123) is not built because no retained evidence defines an update channel with integrity and rollback.
+`update` and `update --check` stay explicit refusals by decision, with no planned follow-up.
 
 C096 hook installation and repair now use `installSessionStartHooks` and `sessionStartHookStatus` from the shared `axi-sdk-js` package, the same mechanism the sibling AXI tools use.
 The SDK defines the agent targets (Claude Code and Codex SessionStart JSON, the Codex `[features].hooks` flag and an OpenCode plugin), marker-matched repair and preservation of unrelated configuration.
