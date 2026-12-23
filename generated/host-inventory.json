@@ -132,7 +132,7 @@
           "type": "boolean"
         }
       },
-      "effect": "download"
+      "effect": "local-write"
     },
     {
       "path": [
@@ -200,7 +200,7 @@
           "type": "boolean"
         }
       },
-      "effect": "download"
+      "effect": "local-write"
     },
     {
       "path": [
@@ -268,7 +268,7 @@
           "type": "boolean"
         }
       },
-      "effect": "download"
+      "effect": "local-write"
     },
     {
       "path": [
@@ -1347,7 +1347,20 @@
           "gap": "--full has no implemented compatibility contract for api on Gitea 1.23.4; see capabilities for the retained baseline outcome"
         }
       },
-      "effect": "read"
+      "effect": "write",
+      "callEffects": {
+        "selector": "HTTP method: the first of two positionals, otherwise --method or -X",
+        "default": "GET",
+        "read": [
+          "GET"
+        ],
+        "write": [
+          "POST",
+          "PUT",
+          "PATCH",
+          "DELETE"
+        ]
+      }
     },
     {
       "path": [
@@ -4156,7 +4169,7 @@
           "type": "string"
         }
       },
-      "effect": "download"
+      "effect": "local-write"
     },
     {
       "path": [
@@ -8103,7 +8116,7 @@
         }
       },
       "effect": "gap",
-      "gap": "C122/C123: retained gh-axi 0.1.46 help does not establish the distribution, integrity or rollback contract; update and check-only remain pending"
+      "gap": "C122/C123: update and check-only will not be built. Install a newer version with npm or run it with npx -y"
     }
   ],
   "limits": {

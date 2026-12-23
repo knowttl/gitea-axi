@@ -36,7 +36,7 @@ export class Client {
   constructor(readonly origin: string, readonly token?: string, timeoutMs: number = limits.timeoutMs) {
     this.deadline = Date.now() + timeoutMs;
   }
-  async request(path: string, text = false, mutation?: { method: string; payload?: unknown; sensitive?: boolean; raw?: boolean; upload?: { name: string; type: string; base64: string } }, signal?: AbortSignal) {
+  async request(path: string, text: boolean | 'bytes' = false, mutation?: { method: string; payload?: unknown; sensitive?: boolean; raw?: boolean; upload?: { name: string; type: string; base64: string } }, signal?: AbortSignal) {
     canonicalPath(path);
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin || !path.startsWith('/') || path.startsWith('//')) throw new CliError('UNSAFE_PATH', 'Request must stay within the selected origin');
@@ -48,7 +48,7 @@ export class Client {
     response = await fetch(url, {
       method: mutation?.method ?? 'GET',
       ...(form ? { body: form } : mutation?.payload === undefined ? {} : { body: JSON.stringify(mutation.payload) }),
-      headers: { accept: text ? 'text/plain' : 'application/json', ...(mutation && !form ? { 'content-type': 'application/json' } : {}), ...(this.token ? { authorization: 'token ' + this.token } : {}) },
+      headers: { accept: text === 'bytes' ? '*/*' : text ? 'text/plain' : 'application/json', ...(mutation && !form ? { 'content-type': 'application/json' } : {}), ...(this.token ? { authorization: 'token ' + this.token } : {}) },
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
@@ -67,6 +67,7 @@ export class Client {
       }
       chunks.push(chunk);
     }
+    if (text === 'bytes' && response.ok) return { data: Buffer.concat(chunks), headers: response.headers };
     const body = Buffer.concat(chunks).toString('utf8');
     if (response.ok && response.status !== 204 && !text && !(mutation && body === '') && !response.headers.get('content-type')?.includes('application/json')) throw new CliError('INVALID_RESPONSE', 'Gitea did not return JSON', 1, response.ok);
     if (!response.ok) throw httpError(response, path, body);

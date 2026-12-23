@@ -9,8 +9,10 @@ Use `npx -y @knowttl/gitea-axi capabilities` to discover compatibility gaps and 
 Use `npx -y @knowttl/gitea-axi <command> --help` for flags and owned semantics.
 Select a configured credential profile; secrets are never accepted in arguments.
 Named writes require exact operation grants, preview and a bound confirmation.
-Classified raw `api` writes need no grant, preview or confirmation.
-Administrative, credential-bearing and unclassified routes stay refused.
+`api GET` is a read. `api` with `POST`, `PUT`, `PATCH` or `DELETE` is a write.
+Raw writes need no grant, preview or confirmation, but a hosted operation allow-list applies to them.
+Gitea decides which routes the account may use and its 401 or 403 is returned as `AUTH_REQUIRED` or `PERMISSION_DENIED`.
+Routes that create, return or reveal a credential, and unclassified routes, stay refused.
 Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
 Raw write bodies use JSON. Use named upload commands for attachments.
 After a global install, `gitea-axi setup hooks` registers local-only session context for Claude Code, Codex and OpenCode.

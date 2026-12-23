@@ -10,7 +10,8 @@ Agents need bounded, predictable output and explicit write controls instead of g
 gitea-axi offers a bounded repository dashboard, detailed reads, Actions task summaries, bounded search, repository, release, issue, label and pull request mutations, and classified raw API requests.
 Output defaults to compact TOON, with optional JSON and structured errors.
 Reads are bounded, and named writes require an exact operation grant, a preview and a matching confirmation.
-Raw `api` writes are sent directly, like raw reads.
+`api GET` is a read and `api` with any other method is a write.
+Raw writes are sent directly, and Gitea's own permissions decide what the account may do.
 See [Limitations](#limitations) for verification scope.
 
 ## Quickstart
@@ -65,8 +66,11 @@ Setup refuses temporary directories, the npx cache, worktrees and paths that wou
 `gitea-axi capabilities` lists all 124 retained baseline leaves, including explicit gaps.
 Use `gitea-axi capabilities C038` to inspect a command's baseline outcome and captured flags.
 Discussions, gists, projects, issue lock/transfer/subissue workflows, draft transitions, HEAD and jq/template compatibility remain unavailable.
-`update` and `update --check` refuse before effects until their distribution, integrity and rollback contracts are evidenced.
+`update` and `update --check` will not be built and refuse before effects.
+Install a newer version with npm or run the latest one with `npx -y`.
 The generated [skill](generated/SKILL.md), help and host inventory share the executable registry.
+Every host inventory command is labelled `read`, `write`, `local-read`, `local-write`, `pending-write` or `gap`.
+`api` is labelled `write`, and its `callEffects` object marks `GET` calls as reads and `POST`, `PUT`, `PATCH` and `DELETE` calls as writes.
 Command groups support `--help` to list their subcommands; unknown-command errors identify the requested command.
 See the [catalogue contract](docs/catalogue-contract.md) for investigated versions and pending checks.
 
@@ -151,7 +155,16 @@ Cancellation preserves the last completed check result; before any completed res
 Commits without statuses return an empty check result; watches continue waiting for checks to register until the deadline or cancellation.
 `--fields` refuses unknown names and fields without an evidenced Gitea equivalent, and cannot combine with detail expansion flags.
 PR statusCheckRollup explicitly identifies partial commit statuses, and `fullDatabaseId` is a numeric vendor ID rather than a GraphQL node ID.
-Raw reads accept `api [GET] <relative-path>` for JSON metadata and refuse absolute URLs, traversal, secret query fields, credential-bearing routes, administrative routes, text or binary downloads and unclassified routes.
+Raw reads accept `api [GET] <relative-path>`, including administrative routes, and refuse absolute URLs, traversal, secret query fields, routes that return a credential and unclassified routes.
+Gitea decides whether the account may use an administrative route, and its HTTP 403 is returned as `PERMISSION_DENIED` with Gitea's message.
+Text and binary download routes, such as `raw`, `media`, `archive` and `.diff` or `.patch`, return `data`, `encoding` and `bytes`.
+`encoding` is `utf8` when the body is valid UTF-8 text, otherwise `base64`.
+Before a binary body is encoded, its raw bytes are scanned for each configured credential, raw or in its JSON or URL form, in UTF-8, UTF-16LE, UTF-16BE, hex in any case, and base64 or base64url at any byte alignment.
+A match is refused with `SECRET_IN_RESPONSE`.
+The scan cannot see a credential inside a compressed archive, such as zip or tar.gz, or inside an encrypted file.
+Credentials shorter than 8 characters are not scanned for, so that a short value does not refuse harmless binaries.
+Paths with slashes in the file, ref or archive name, such as `repos/o/r/archive/refs/heads/main.zip`, are matched as one parameter.
+These reads keep the 2,000,000-byte response limit and the 100,000-character output limit.
 Secret query fields are usage errors with exit code 2.
 Encoded slash and backslash separators are refused in API paths; encoded query text remains supported.
 HTTP 401, 403 and ambiguous 404 responses remain distinct failures, and rate-limit retry hints never cause automatic retries.
@@ -240,6 +253,9 @@ Each file is limited to 10000000 bytes; symlinks, unsafe portable basenames and 
 
 `issue download NUMBER`, `pr download NUMBER` and `release download TAG` select attachments with repeatable `--pattern` globs (`*` and `?`, default `*`) or exact `--asset-id`.
 Use an existing `--dir`, or `--output FILE` for exactly one attachment.
+These commands and `run download` are labelled `local-write` because they write files on the local disk.
+They change nothing at Gitea, so `GITEA_AXI_READ_ONLY` and the write settings do not block them.
+Artium should treat `local-write` as a local file change that changes nothing at Gitea, so the administrator's read or write choice does not gate it, while Artium's own rules for local paths still apply.
 `--sha256 DIGEST` verifies an independently known digest for one selected file; `--content-type TYPE` requires that MIME type.
 Downloads verify metadata identity again before requesting `/attachments/UUID` on the selected origin, independently bound to 10000000 bytes per response.
 This binary route is [source-derived](evidence/binary-transfer-contract.md); private-token compatibility, direct object storage and live commissioning remain pending.
@@ -272,7 +288,7 @@ These notes do not claim Gitea's native release-note generation or GitHub format
 
 Named write commands are disabled unless `--allow-write` names every exact vendor operation needed by the command.
 A profile's optional `writes` object can narrow this grant with `allowWrites` and an `operations` array.
-A hosted operation allow-list in `GITEA_AXI_HOST_WRITE_OPERATIONS` also takes precedence over command-line grants for named writes.
+A hosted operation allow-list in `GITEA_AXI_HOST_WRITE_OPERATIONS` also takes precedence over command-line grants for named writes, and applies to raw writes.
 `GITEA_AXI_READ_ONLY` is an explicit opt-in: set to `true`, `1`, `yes` or `on` in any case, it refuses every write, named or raw, standalone or hosted.
 When it is unset or has any other value, it refuses nothing.
 Preview and confirm the same arguments:
@@ -303,9 +319,12 @@ Integer route parameters on named writes require canonical decimal spelling, so 
 
 Use `api METHOD <relative-path>` or `api -X METHOD <relative-path>` with `POST`, `PUT`, `PATCH` or `DELETE`.
 The CLI sends routes classified as writes directly to Gitea, subject to `GITEA_AXI_READ_ONLY`.
-Raw writes require no profile `writes` grant, hosted operation allow-list, receipt or journal entry.
+When `GITEA_AXI_HOST_WRITE_OPERATIONS` is set, a raw write is sent only if the list names the route's Gitea operation ID, such as `issueCreateComment`.
+Standalone raw writes require no profile `writes` grant, receipt or journal entry.
 Using `--allow-write`, `--preview` or `--confirm` with `api` exits with code 2 before any request.
-Routes classified as administrative or credential-bearing, unclassified routes, traversal, encoded route separators and secret query fields are refused.
+Administrative routes are sent like any other write, and Gitea's site-admin check decides.
+Routes that create or return a credential, such as tokens, OAuth2 applications, hooks, runner registration tokens, push mirrors, migrations, user passwords and SSH keys added for another user, stay refused.
+Unclassified routes, traversal, encoded route separators and secret query fields are also refused.
 For a JSON body, use repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
 Use protected JSON `--input FILE` or `--input -` as an alternative to argv fields.
 Both input forms are bounded to 1000000 bytes.

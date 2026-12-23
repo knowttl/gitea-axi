@@ -84,8 +84,10 @@ const artifacts = {
     'Use `npx -y @knowttl/gitea-axi <command> --help` for flags and owned semantics.',
     'Select a configured credential profile; secrets are never accepted in arguments.',
     'Named writes require exact operation grants, preview and a bound confirmation.',
-    'Classified raw `api` writes need no grant, preview or confirmation.',
-    'Administrative, credential-bearing and unclassified routes stay refused.',
+    '`api GET` is a read. `api` with `POST`, `PUT`, `PATCH` or `DELETE` is a write.',
+    'Raw writes need no grant, preview or confirmation, but a hosted operation allow-list applies to them.',
+    'Gitea decides which routes the account may use and its 401 or 403 is returned as `AUTH_REQUIRED` or `PERMISSION_DENIED`.',
+    'Routes that create, return or reveal a credential, and unclassified routes, stay refused.',
     'Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.',
     'Raw write bodies use JSON. Use named upload commands for attachments.',
     'After a global install, `gitea-axi setup hooks` registers local-only session context for Claude Code, Codex and OpenCode.',
@@ -100,14 +102,14 @@ const artifacts = {
   'generated/routes.json': JSON.stringify(Object.entries(swagger.paths).flatMap(([path, methods]) => Object.entries(methods).filter(([method]) => ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'].includes(method)).map(([method, definition]) => ({
     path: swagger.basePath + path, method: method.toUpperCase(), operation: definition.operationId,
     paginated: definition.parameters?.some(parameter => parameter.in === 'query' && parameter.name === 'page') ?? false,
-    ...(method === 'get' && ['repoGetContents', 'repoGetEditorConfig', 'repoListGitRefs'].includes(definition.operationId) ? {
-      multiSegmentParameters: definition.parameters!.filter(parameter => parameter.in === 'path' && ['filepath', 'ref'].includes(parameter.name)).map(parameter => parameter.name),
+    ...(method === 'get' && ['repoGetContents', 'repoGetEditorConfig', 'repoListGitRefs', 'repoGetRawFile', 'repoGetRawFileOrLFS', 'repoGetArchive'].includes(definition.operationId) ? {
+      multiSegmentParameters: definition.parameters!.filter(parameter => parameter.in === 'path' && ['filepath', 'ref', 'archive'].includes(parameter.name)).map(parameter => parameter.name),
     } : {}),
     integerParameters: (definition.parameters ?? []).filter(parameter => parameter.in === 'path' && (parameter.type === 'integer' || parameter.name === 'index' || path === '/notifications/threads/{id}')).map(parameter => parameter.name),
-    effect: /^(?:\/orgs\/\{org\}|\/repos\/\{owner\}\/\{repo\})\/actions\/secrets(?:\/\{secretname\})?$/.test(path) ? method === 'get' ? 'read' : 'write' : path.startsWith('/admin/') ? 'admin' :
-      /token|signing-key|secrets/.test(path) || definition.parameters?.some(parameter => carriesCredentials(parameter.schema)) || Object.entries(definition.responses ?? {}).some(([status, response]) => /^2\d\d$/.test(status) && carriesCredentials(response)) ? 'credential' :
-        method !== 'get' ? 'write' :
-          /\/(?:archives?|downloads?)(?:\/|$)/i.test(path) || !(definition.produces ?? swagger.produces ?? []).includes('application/json') ? 'download' : 'read',
+    effect: /^(?:\/orgs\/\{org\}|\/repos\/\{owner\}\/\{repo\})\/actions\/secrets(?:\/\{secretname\})?$/.test(path) ? method === 'get' ? 'read' : 'write' :
+      /token|signing-key|secrets|^\/admin\/users\/\{username\}\/keys$/.test(path) || definition.parameters?.some(parameter => carriesCredentials(parameter.schema)) || Object.entries(definition.responses ?? {}).some(([status, response]) => /^2\d\d$/.test(status) && carriesCredentials(response)) ? 'credential' :
+        method !== 'get' ? 'write' : 'read',
+    ...(method === 'get' && (/\/(?:archives?|downloads?)(?:\/|$)/i.test(path) || !(definition.produces ?? swagger.produces ?? []).includes('application/json')) ? { body: 'bytes' } : {}),
     requestSchema: definition.parameters?.find(parameter => parameter.in === 'body')?.schema ?? null,
     schema: (definition.responses?.['200']?.$ref ? swagger.responses[definition.responses['200'].$ref.split('/').at(-1)!] : definition.responses?.['200'])?.schema ?? null,
   }))), null, 2) + '\n',

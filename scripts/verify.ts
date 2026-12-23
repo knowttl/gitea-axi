@@ -144,6 +144,8 @@ try {
   expect('host read classification', inventory.commands.filter(command => command.path.join(' ') === 'repo view').map(command => ({ path: command.path, effect: command.effect, operations: command.operations, outcomes: command.outcomes })), [{
     path: ['repo', 'view'], effect: 'read', operations: scenario.operations, outcomes: scenario.outcomes,
   }]);
+  expect('downloads to the local disk are local writes', inventory.commands.filter(command => command.path.at(-1) === 'download').map(command => [command.path.join(' '), command.effect]),
+    [['issue download', 'local-write'], ['pr download', 'local-write'], ['release download', 'local-write'], ['run download', 'local-write']]);
   const invoke = (argv: string[], code = 0) => run(process.execPath, [bin, ...argv], { cwd: scratch, env, code });
   for (const flag of ['--version', '-v', '-V']) {
     expect('installed version ' + flag, await invoke([flag]), pkg.version + '\n');

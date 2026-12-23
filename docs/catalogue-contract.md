@@ -45,7 +45,8 @@ The SDK updater runs `npm install -g <package>@latest` with no rollback, and the
 `update` and `update --check` therefore return explicit compatibility gaps before credential resolution, configuration writes, package installation or network access.
 The existing bounded repository dashboard is an owned interface.
 Baseline dashboard parity remains pending.
-Updater installation/integrity/rollback/check-only distribution journeys remain pending.
+The updater and its check-only mode will not be built.
+Install a newer version with npm or run the latest one with `npx -y`.
 No update channel, repository webhooks or telemetry are introduced.
 
 ## Generation and verification

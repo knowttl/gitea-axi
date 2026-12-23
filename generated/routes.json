@@ -31,7 +31,7 @@
     "operation": "adminCronList",
     "paginated": true,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "read",
     "requestSchema": null,
     "schema": {
       "type": "array",
@@ -46,7 +46,7 @@
     "operation": "adminCronRun",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": null,
     "schema": null
   },
@@ -56,7 +56,7 @@
     "operation": "adminGetAllEmails",
     "paginated": true,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "read",
     "requestSchema": null,
     "schema": {
       "type": "array",
@@ -71,7 +71,7 @@
     "operation": "adminSearchEmails",
     "paginated": true,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "read",
     "requestSchema": null,
     "schema": {
       "type": "array",
@@ -86,7 +86,7 @@
     "operation": "adminListHooks",
     "paginated": true,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "credential",
     "requestSchema": null,
     "schema": {
       "type": "array",
@@ -101,7 +101,7 @@
     "operation": "adminCreateHook",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "credential",
     "requestSchema": {
       "$ref": "#/definitions/CreateHookOption"
     },
@@ -115,7 +115,7 @@
     "integerParameters": [
       "id"
     ],
-    "effect": "admin",
+    "effect": "credential",
     "requestSchema": null,
     "schema": {
       "$ref": "#/definitions/Hook"
@@ -129,7 +129,7 @@
     "integerParameters": [
       "id"
     ],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": null,
     "schema": null
   },
@@ -141,7 +141,7 @@
     "integerParameters": [
       "id"
     ],
-    "effect": "admin",
+    "effect": "credential",
     "requestSchema": {
       "$ref": "#/definitions/EditHookOption"
     },
@@ -155,7 +155,7 @@
     "operation": "adminGetAllOrgs",
     "paginated": true,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "read",
     "requestSchema": null,
     "schema": {
       "type": "array",
@@ -170,7 +170,7 @@
     "operation": "adminGetRunnerRegistrationToken",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "credential",
     "requestSchema": null,
     "schema": null
   },
@@ -180,7 +180,7 @@
     "operation": "adminUnadoptedList",
     "paginated": true,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "read",
     "requestSchema": null,
     "schema": {
       "type": "array",
@@ -195,7 +195,7 @@
     "operation": "adminAdoptRepository",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": null,
     "schema": null
   },
@@ -205,7 +205,7 @@
     "operation": "adminDeleteUnadoptedRepository",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": null,
     "schema": null
   },
@@ -215,7 +215,7 @@
     "operation": "adminSearchUsers",
     "paginated": true,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "read",
     "requestSchema": null,
     "schema": {
       "type": "array",
@@ -230,7 +230,7 @@
     "operation": "adminCreateUser",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "credential",
     "requestSchema": {
       "$ref": "#/definitions/CreateUserOption"
     },
@@ -242,7 +242,7 @@
     "operation": "adminDeleteUser",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": null,
     "schema": null
   },
@@ -252,7 +252,7 @@
     "operation": "adminEditUser",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "credential",
     "requestSchema": {
       "$ref": "#/definitions/EditUserOption"
     },
@@ -266,7 +266,7 @@
     "operation": "adminListUserBadges",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "read",
     "requestSchema": null,
     "schema": {
       "type": "array",
@@ -281,7 +281,7 @@
     "operation": "adminAddUserBadges",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": {
       "$ref": "#/definitions/UserBadgeOption"
     },
@@ -293,7 +293,7 @@
     "operation": "adminDeleteUserBadges",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": {
       "$ref": "#/definitions/UserBadgeOption"
     },
@@ -305,7 +305,7 @@
     "operation": "adminCreatePublicKey",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "credential",
     "requestSchema": {
       "$ref": "#/definitions/CreateKeyOption"
     },
@@ -319,7 +319,7 @@
     "integerParameters": [
       "id"
     ],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": null,
     "schema": null
   },
@@ -329,7 +329,7 @@
     "operation": "adminCreateOrg",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": {
       "$ref": "#/definitions/CreateOrgOption"
     },
@@ -341,7 +341,7 @@
     "operation": "adminRenameUser",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": {
       "$ref": "#/definitions/RenameUserOption"
     },
@@ -353,7 +353,7 @@
     "operation": "adminCreateRepo",
     "paginated": false,
     "integerParameters": [],
-    "effect": "admin",
+    "effect": "write",
     "requestSchema": {
       "$ref": "#/definitions/CreateRepoOption"
     },
@@ -1391,8 +1391,12 @@
     "method": "GET",
     "operation": "repoGetArchive",
     "paginated": false,
+    "multiSegmentParameters": [
+      "archive"
+    ],
     "integerParameters": [],
-    "effect": "download",
+    "effect": "read",
+    "body": "bytes",
     "requestSchema": null,
     "schema": null
   },
@@ -1860,7 +1864,8 @@
     "operation": "repoDownloadCommitDiffOrPatch",
     "paginated": false,
     "integerParameters": [],
-    "effect": "download",
+    "effect": "read",
+    "body": "bytes",
     "requestSchema": null,
     "schema": {
       "type": "string"
@@ -3093,8 +3098,12 @@
     "method": "GET",
     "operation": "repoGetRawFileOrLFS",
     "paginated": false,
+    "multiSegmentParameters": [
+      "filepath"
+    ],
     "integerParameters": [],
-    "effect": "download",
+    "effect": "read",
+    "body": "bytes",
     "requestSchema": null,
     "schema": {
       "type": "file"
@@ -3314,7 +3323,8 @@
     "integerParameters": [
       "index"
     ],
-    "effect": "download",
+    "effect": "read",
+    "body": "bytes",
     "requestSchema": null,
     "schema": {
       "type": "string"
@@ -3626,8 +3636,12 @@
     "method": "GET",
     "operation": "repoGetRawFile",
     "paginated": false,
+    "multiSegmentParameters": [
+      "filepath"
+    ],
     "integerParameters": [],
-    "effect": "download",
+    "effect": "read",
+    "body": "bytes",
     "requestSchema": null,
     "schema": {
       "type": "file"
@@ -3830,6 +3844,7 @@
     "paginated": false,
     "integerParameters": [],
     "effect": "credential",
+    "body": "bytes",
     "requestSchema": null,
     "schema": {
       "type": "string"
@@ -4357,6 +4372,7 @@
     "paginated": false,
     "integerParameters": [],
     "effect": "credential",
+    "body": "bytes",
     "requestSchema": null,
     "schema": {
       "type": "string"
@@ -4893,6 +4909,7 @@
     "paginated": false,
     "integerParameters": [],
     "effect": "credential",
+    "body": "bytes",
     "requestSchema": null,
     "schema": {
       "type": "string"
