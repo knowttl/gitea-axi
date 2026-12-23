@@ -197,6 +197,10 @@ try {
     await seed(healthy); await mkdir(join(agents, '.claude')); await symlink(join(agents, 'missing.json'), claude);
     const brokenBefore = await snapshot();
     check('Broken Claude settings symlink refuses untouched', [((await setup(1)).error as Row).code, await snapshot(), await readdir(staging)], ['HOOK_INSTALL_FAILED', brokenBefore, []]);
+    await seed({});
+    check('An empty home installs every agent', [((await setup(0)).hooks as Row).status, await readFile(codexConfig, 'utf8')], ['installed', '[features]\nhooks = true\n']);
+    await seed({ '.claude/settings.json': '{"hooks":{"SessionStart":[]}}\n', '.codex/hooks.json': '{"hooks":{}}\n' });
+    check('Empty hook containers are accepted', ((await setup(0)).hooks as Row).status, 'installed');
     for (const [name, text] of [['dotted', 'features.hooks = true\n'], ['inline', 'features = { hooks = true, other = 1 }\n'], ['table', '# keep this comment\n[features]\nhooks = true\n']] as const) {
       await seed({ '.codex/config.toml': text });
       await setup(0);

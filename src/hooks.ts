@@ -76,7 +76,7 @@ function settings(target: Target, bytes = target.bytes): Json {
 }
 
 function toml(target: Target, bytes = target.bytes): Json {
-  try { return bytes ? parse(bytes.toString('utf8')) as Json : {}; } catch {
+  try { return parse(bytes ? bytes.toString('utf8') : '') as Json; } catch {
     return refuse(target.file + ' is not valid TOML. Fix it, or set hooks = true in its [features] table by hand, then rerun gitea-axi setup hooks');
   }
 }
@@ -85,6 +85,17 @@ function managed(value: Json) {
   const groups = object(value.hooks) && Array.isArray(value.hooks.SessionStart) ? value.hooks.SessionStart as unknown[] : [];
   return groups.flatMap(group => object(group) && Array.isArray(group.hooks) ? group.hooks as unknown[] : [])
     .filter((hook): hook is Json => object(hook) && typeof hook.command === 'string' && hook.command.includes(marker));
+}
+
+// Compare settings without our entries, treating empty hook containers like absent ones.
+function unmanaged(value: Json) {
+  const result = computeSessionStartHookRemoval(structuredClone(value) as HookSettings, marker)[0] as Json;
+  if (!object(result.hooks)) return result;
+  const hooks = { ...result.hooks };
+  for (const event of ['SessionStart', 'session_start']) if (Array.isArray(hooks[event]) && !(hooks[event] as unknown[]).length) delete hooks[event];
+  const rest = { ...result };
+  delete rest.hooks;
+  return Object.keys(hooks).length ? { ...rest, hooks } : rest;
 }
 
 function writeAtomic(target: Target, bytes: Buffer) {
@@ -142,7 +153,7 @@ export function setupHooks() {
       if (target.kind === 'json') {
         const result = settings(target, bytes), hooks = managed(result);
         if (hooks.length !== 1 || hooks[0]!.type !== 'command' || hooks[0]!.timeout !== 10 || !ours(String(hooks[0]!.command)) ||
-            !isDeepStrictEqual(computeSessionStartHookRemoval(result as HookSettings, marker)[0], computeSessionStartHookRemoval(originals[index] as HookSettings, marker)[0])) {
+            !isDeepStrictEqual(unmanaged(result), unmanaged(originals[index]!))) {
           refuse('Agent hook installation would change unrelated settings in ' + target.file + '. Add the gitea-axi-hook SessionStart hook by hand');
         }
         commands.add(hooks[0]!.command);
