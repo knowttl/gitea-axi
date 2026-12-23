@@ -1391,6 +1391,9 @@
     "method": "GET",
     "operation": "repoGetArchive",
     "paginated": false,
+    "multiSegmentParameters": [
+      "archive"
+    ],
     "integerParameters": [],
     "effect": "read",
     "body": "bytes",

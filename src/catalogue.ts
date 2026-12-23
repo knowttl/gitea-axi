@@ -19,7 +19,7 @@ export function commandGap(path: string): string | undefined {
   if (/^issue (lock|unlock)$/.test(path)) return 'Gitea 1.23.4 has no documented issue lock contract; the retained 1.24.0 lock candidate is not commissioned';
   if (/^issue (transfer|subissue )/.test(path)) return 'Gitea 1.23.4 and 1.24.0 provide no evidenced issue transfer or parent/child subissue contract; repository transfer and dependencies are different operations';
   if (path === 'pr ready') return 'Gitea 1.23.4 and 1.24.0 do not document a draft transition field in EditPullRequestOption';
-  if (path === 'update' || path === 'update --check') return 'C122/C123: update and check-only will not be built; install a newer version with npm or run it with npx -y';
+  if (path === 'update' || path === 'update --check') return 'C122/C123: update and check-only will not be built. Install a newer version with npm or run it with npx -y';
   if (path === 'api HEAD') return 'Gitea 1.23.4 has no documented HEAD operation/effect contract; no GET substitution is performed';
   if (path === 'pr review') return 'Gitea 1.23.4 and 1.24.0 do not establish review event values or atomic stale-head rejection (CX-007); review posting remains pending';
   if (path === 'dashboard') return 'C121: exact gh-axi 0.1.46 sections and defaults are not captured; the owned bounded repository dashboard is not baseline parity';

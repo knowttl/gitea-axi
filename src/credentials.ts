@@ -49,6 +49,12 @@ export function controlText(value: string) {
   return value;
 }
 
+export function bytesContainSecret(bytes: Buffer): boolean {
+  return secrets.some(secret => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)].some(form =>
+    [Buffer.from(form), Buffer.from(form, 'utf16le'), Buffer.from(Buffer.from(form).toString('base64')), Buffer.from(Buffer.from(form).toString('base64url')),
+      Buffer.from(Buffer.from(form).toString('hex')), Buffer.from(Buffer.from(form).toString('hex').toUpperCase())].some(encoded => bytes.includes(encoded))));
+}
+
 export function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,

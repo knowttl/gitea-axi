@@ -186,7 +186,7 @@ export async function main(args: string[]) {
     let method = 'GET';
     let payload: unknown;
     if (operation === 'api') {
-      if (options.method && positionals.length === 2) throw new CliError('USAGE', 'Choose -X or a positional method once', 2);
+      if (options.method !== undefined && positionals.length === 2) throw new CliError('USAGE', 'Choose -X or a positional method once', 2);
       method = positionals.length === 2 ? positionals[0]! : String(options.method ?? 'GET');
       if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw new CliError('USAGE', 'Use GET, POST, PUT, PATCH or DELETE', 2);
       if (positionals.length < 1 || positionals.length > 2) throw new CliError('USAGE', 'Use gitea-axi api [GET] <relative-path>', 2);

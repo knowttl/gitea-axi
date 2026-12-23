@@ -157,6 +157,8 @@ Raw reads accept `api [GET] <relative-path>`, including administrative routes, a
 Gitea decides whether the account may use an administrative route, and its HTTP 403 is returned as `PERMISSION_DENIED` with Gitea's message.
 Text and binary download routes, such as `raw`, `media`, `archive` and `.diff` or `.patch`, return `data`, `encoding` and `bytes`.
 `encoding` is `utf8` when the body is valid UTF-8 text, otherwise `base64`.
+A binary body that contains a configured credential, raw or in its JSON, URL, UTF-16, base64 or hex form, is refused with `SECRET_IN_RESPONSE` instead of being encoded.
+Paths with slashes in the file, ref or archive name, such as `repos/o/r/archive/refs/heads/main.zip`, are matched as one parameter.
 These reads keep the 2,000,000-byte response limit and the 100,000-character output limit.
 Secret query fields are usage errors with exit code 2.
 Encoded slash and backslash separators are refused in API paths; encoded query text remains supported.
@@ -246,6 +248,8 @@ Each file is limited to 10000000 bytes; symlinks, unsafe portable basenames and 
 
 `issue download NUMBER`, `pr download NUMBER` and `release download TAG` select attachments with repeatable `--pattern` globs (`*` and `?`, default `*`) or exact `--asset-id`.
 Use an existing `--dir`, or `--output FILE` for exactly one attachment.
+These commands and `run download` are labelled `local-write` because they write files on the local disk.
+They change nothing at Gitea, so `GITEA_AXI_READ_ONLY` and the write settings do not block them.
 `--sha256 DIGEST` verifies an independently known digest for one selected file; `--content-type TYPE` requires that MIME type.
 Downloads verify metadata identity again before requesting `/attachments/UUID` on the selected origin, independently bound to 10000000 bytes per response.
 This binary route is [source-derived](evidence/binary-transfer-contract.md); private-token compatibility, direct object storage and live commissioning remain pending.

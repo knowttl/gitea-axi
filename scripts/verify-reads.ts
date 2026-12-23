@@ -125,6 +125,13 @@ const server = createServer((request, response) => {
   if (url.pathname === base + '/pulls/7.diff') { response.writeHead(200, { 'content-type': 'text/plain' }).end(diffText); return; }
   if (url.pathname === '/api/v1/admin/users' || url.pathname === '/api/v1/admin/cron/sync') { response.writeHead(403, { 'content-type': 'application/json' }).end('{"message":"user should be the site admin"}'); return; }
   if (url.pathname.startsWith('/api/v1/admin/emails')) { response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify([{ email: 'user@example.test', user_id: 1, username: 'sample', verified: true, primary: true }])); return; }
+  if (url.pathname === base + '/archive/refs/heads/main.zip') { response.writeHead(200, { 'content-type': 'application/zip' }).end(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xfe])); return; }
+  if (url.pathname.startsWith(base + '/media/leak-')) {
+    const form = url.pathname.split('leak-')[1]!;
+    const secret = Buffer.from(form === 'base64' ? Buffer.from(canary).toString('base64') : form === 'utf16' ? '' : canary, 'utf8');
+    response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(Buffer.concat([Buffer.from([0xff, 0xfe, 0x00]), form === 'utf16' ? Buffer.from(canary, 'utf16le') : secret, Buffer.from([0xff])]));
+    return;
+  }
   if (url.pathname === base + '/archive/main.zip') { response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(Buffer.from([0x50, 0x4b, 0xff, 0x00])); return; }
   if (/\/(?:raw|media)\/|\.(?:diff|patch)$/.test(url.pathname)) { response.writeHead(200, { 'content-type': 'text/plain' }).end('text ' + url.pathname.split('/').at(-1)); return; }
   if (body === undefined) { response.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"unknown fake route"}'); return; }
@@ -377,6 +384,16 @@ try {
     }
     const archive = await invoke(['api', base + '/archive/main.zip', '--json']);
     assert.deepEqual([archive.data, archive.encoding, archive.bytes], [Buffer.from([0x50, 0x4b, 0xff, 0x00]).toString('base64'), 'base64', 4]);
+    const nested = await invoke(['api', base + '/archive/refs/heads/main.zip', '--json']);
+    assert.deepEqual([nested.data, nested.encoding, nested.bytes], [Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xfe]).toString('base64'), 'base64', 5]);
+    // A binary body cannot be redacted after encoding, so a configured credential in any common encoding withholds it.
+    for (const form of ['raw', 'base64', 'utf16']) {
+      const sent = requests.length;
+      const withheld = await invoke(['api', base + '/media/leak-' + form, '--json'], 1);
+      assert.equal(withheld.error.code, 'SECRET_IN_RESPONSE');
+      assert.equal(requests.length, sent + 1);
+    }
+    assert.equal((await invoke(['api', 'GET', 'version', '-X', ''], 2, {}, false)).error.code, 'USAGE');
     const afterAllowed = requests.length;
     // Unsafe and unclassified paths are refused by hosted admission before CLI execution.
     for (const [path, exitCode, errorCode, admissionCode] of [

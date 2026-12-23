@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Ajv } from 'ajv';
 import { CliError } from './error.js';
+import { bytesContainSecret } from './credentials.js';
 import type { Client } from './transport.js';
 
 export type Row = Record<string, unknown>;
@@ -162,7 +163,10 @@ export async function rawRead(client: Client, path: string, body?: 'bytes') {
     const bytes = (await client.request(path, 'bytes')).data as Buffer;
     const text = new TextDecoder('utf-8', { fatal: true });
     try { return { data: text.decode(bytes), encoding: 'utf8', bytes: bytes.byteLength }; }
-    catch { return { data: bytes.toString('base64'), encoding: 'base64', bytes: bytes.byteLength }; }
+    catch {
+      if (bytesContainSecret(bytes)) throw new CliError('SECRET_IN_RESPONSE', 'The binary response contains a configured credential, so it is withheld. Download it outside gitea-axi');
+      return { data: bytes.toString('base64'), encoding: 'base64', bytes: bytes.byteLength };
+    }
   }
   const response = await client.request(path);
   const data = path === '/swagger.v1.json' ? response.data : validate(new URL(path, client.origin).pathname, response.data);

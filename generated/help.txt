@@ -93,7 +93,7 @@ commands[128]:
         type: string
       clobber:
         type: boolean
-    effect: read
+    effect: local-write
   - path[2]: pr,download
     description: pr download
     flags:
@@ -140,7 +140,7 @@ commands[128]:
         type: string
       clobber:
         type: boolean
-    effect: read
+    effect: local-write
   - path[2]: release,download
     description: release download
     flags:
@@ -187,7 +187,7 @@ commands[128]:
         type: string
       clobber:
         type: boolean
-    effect: read
+    effect: local-write
   - path[2]: secret,list
     description: secret list
     flags:
@@ -2939,7 +2939,7 @@ commands[128]:
         type: string
       dir:
         type: string
-    effect: read
+    effect: local-write
   - path[2]: workflow,list
     description: workflow list
     flags:
@@ -5742,4 +5742,4 @@ commands[128]:
         description: "Compatibility gap: --check has no implemented compatibility contract for update on Gitea 1.23.4; see capabilities for the retained baseline outcome"
         gap: "--check has no implemented compatibility contract for update on Gitea 1.23.4; see capabilities for the retained baseline outcome"
     effect: gap
-    gap: "C122/C123: update and check-only will not be built; install a newer version with npm or run it with npx -y"
+    gap: "C122/C123: update and check-only will not be built. Install a newer version with npm or run it with npx -y"

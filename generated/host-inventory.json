@@ -132,7 +132,7 @@
           "type": "boolean"
         }
       },
-      "effect": "read"
+      "effect": "local-write"
     },
     {
       "path": [
@@ -200,7 +200,7 @@
           "type": "boolean"
         }
       },
-      "effect": "read"
+      "effect": "local-write"
     },
     {
       "path": [
@@ -268,7 +268,7 @@
           "type": "boolean"
         }
       },
-      "effect": "read"
+      "effect": "local-write"
     },
     {
       "path": [
@@ -4169,7 +4169,7 @@
           "type": "string"
         }
       },
-      "effect": "read"
+      "effect": "local-write"
     },
     {
       "path": [
@@ -8116,7 +8116,7 @@
         }
       },
       "effect": "gap",
-      "gap": "C122/C123: update and check-only will not be built; install a newer version with npm or run it with npx -y"
+      "gap": "C122/C123: update and check-only will not be built. Install a newer version with npm or run it with npx -y"
     }
   ],
   "limits": {

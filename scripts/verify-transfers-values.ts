@@ -329,6 +329,9 @@ try {
       expect('Exact binary bytes ' + kind, await readFile(join(directory, 'payload.bin')), bytes);
       expect('Implicit overwrite refused ' + kind, (await invoke(command, 1)).error.code, 'UNSAFE_PATH');
       await invoke([...command, '--clobber']);
+      const readOnly = decode(await run(process.execPath, [bin, ...command, '--clobber'], 0, undefined,
+        { ...env, GITEA_AXI_READ_ONLY: 'true', GITEA_AXI_WRITE_LOG: join(scratch, 'state-' + journal, 'writes.log') }, scratch)) as unknown as Output;
+      expect('Read-only setup still downloads to the local disk ' + kind, readOnly.downloads.map(row => row.sha256), [digest(bytes)]);
     }
     const commentUpload = await execute(['issue', 'comment', '1', ...selected, '--body', 'Attachment comment', '--attach', source], 'issueCreateComment,issueCreateIssueCommentAttachment');
     expect('Comment upload uses created comment identity', assets.get(base + '/issues/comments/' + comments[0]!.id + '/assets')!.map(row => row.name), ['payload.bin']);
