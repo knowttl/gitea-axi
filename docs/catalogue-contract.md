@@ -29,12 +29,14 @@ Update installation/rollback (C122/C123) is not built because no retained eviden
 `update` and `update --check` stay explicit refusals by decision, with no planned follow-up.
 
 C096 hook installation and repair now use `installSessionStartHooks` and `sessionStartHookStatus` from the shared `axi-sdk-js` package, the same mechanism the sibling AXI tools use.
-The SDK defines the agent targets (Claude Code and Codex SessionStart JSON, the Codex `[features].hooks` flag and an OpenCode plugin), marker-matched repair and preservation of unrelated configuration.
+The SDK defines the agent targets (Claude Code and Codex SessionStart JSON and an OpenCode plugin), marker-matched repair and preservation of unrelated configuration.
+The SDK also edits the Codex `[features].hooks` flag, but only in the staging copy, so setup never reads, creates or changes `~/.codex/config.toml`.
+Codex 0.124.0 and later run hooks by default, so only someone who turned hooks off needs to act: set `hooks = true` under `[features]` in that file, or `codex_hooks = true` on Codex 0.124.0 to 0.128.0.
 The registered command is the absolute `gitea-axi-hook` path or its PATH name.
 Setup refuses paths that would need shell quoting, so no escaping is required.
 The hook reads local profile configuration only.
 The SDK edits a private staging copy of the home-directory files.
-Setup validates every staged result, including a parsed comparison of Codex `config.toml` that allows only `features.hooks` to change.
+Setup validates every staged result.
 It then replaces each changed file atomically, refusing if a file changed meanwhile.
 Relocated configuration directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`) are not followed.
 C121's root help establishes the dashboard but not its exact sections and limits.
