@@ -184,7 +184,12 @@ try {
     check('Temporary installs refuse hook registration before agent configuration writes', [((await setup(1, agentEnv)).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
     await refused('Worktree build', {}, 'HOOK_INSTALL_FAILED', { ...durable, GITEA_AXI_TEST_WORKTREE: '1' });
     await refused('Path needing shell quoting', {}, 'HOOK_INSTALL_FAILED', { ...durable, GITEA_AXI_TEST_HOOK_PATH: '/opt/gitea axi/dist/gitea-axi-hook.js' });
-    for (const variable of ['GITEA_AXI_CREDENTIAL_REVISION', 'GITEA_AXI_HOST_WRITE_OPERATIONS']) await refused('Hosted ' + variable + ' alone', {}, 'READ_ONLY', { ...durable, [variable]: 'synthetic' });
+    for (const [variable, value] of [['GITEA_AXI_PROFILE', 'artium'], ['GITEA_AXI_CREDENTIAL_REVISION', 'synthetic'], ['GITEA_AXI_HOST_WRITE_OPERATIONS', 'synthetic']] as const) await refused('Hosted ' + variable + ' alone', {}, 'READ_ONLY', { ...durable, [variable]: value });
+    const workingDirectory = await readdir(scratch);
+    for (const [name, home] of [['Empty', ''], ['Relative', 'relative-home']] as const) {
+      await refused(name + ' HOME', {}, 'HOOK_INSTALL_FAILED', { ...durable, HOME: home });
+      check(name + ' HOME writes nothing into the working directory', await readdir(scratch), workingDirectory);
+    }
     const healthy = { '.codex/hooks.json': '{"hooks":{"Stop":[]}}\n', '.config/opencode/plugins/other.js': 'export default {}\n' };
     for (const [name, text] of [['dotted false', 'features.hooks = false\n'], ['inline table', 'features = { other = true }\n'], ['multiline string containing a table header', 'note = """\n[features]\n"""\n'],
       ['malformed TOML', 'model = "x"\n[features\n'], ['non-table features', 'features = 1\n']] as const) {

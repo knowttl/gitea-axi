@@ -104,8 +104,8 @@ function writeAtomic(target: Target, bytes: Buffer) {
   let descriptor: number | undefined;
   try {
     descriptor = openSync(temporary, 'wx', 0o600);
-    if (target.mode !== undefined) fchmodSync(descriptor, target.mode);
     writeFileSync(descriptor, bytes);
+    if (target.mode !== undefined) fchmodSync(descriptor, target.mode);
     fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;
@@ -129,6 +129,7 @@ export function setupHooks() {
   // Agents run the registered command through a shell, so refuse paths that would need quoting.
   if (!/^[A-Za-z0-9_./@+-]+$/.test(execPath)) refuse('The gitea-axi-hook path contains characters that agents would need shell quoting for. Install @knowttl/gitea-axi under a path of letters, digits and ./_@+-');
   const home = homedir();
+  if (!isAbsolute(home)) refuse('The home directory is not an absolute path. Set HOME to an absolute path, then rerun gitea-axi setup hooks');
   const current = targets.map(target => read(home, target));
   const originals = current.map(target => target.kind === 'json' ? settings(target) : target.kind === 'toml' ? toml(target) : {});
   const plugin = current.find(target => target.kind === 'plugin')!;
