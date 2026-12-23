@@ -157,7 +157,10 @@ Raw reads accept `api [GET] <relative-path>`, including administrative routes, a
 Gitea decides whether the account may use an administrative route, and its HTTP 403 is returned as `PERMISSION_DENIED` with Gitea's message.
 Text and binary download routes, such as `raw`, `media`, `archive` and `.diff` or `.patch`, return `data`, `encoding` and `bytes`.
 `encoding` is `utf8` when the body is valid UTF-8 text, otherwise `base64`.
-A binary body that contains a configured credential, raw or in its JSON, URL, UTF-16, base64 or hex form, is refused with `SECRET_IN_RESPONSE` instead of being encoded.
+Before a binary body is encoded, its raw bytes are scanned for each configured credential, raw or in its JSON or URL form, in UTF-8, UTF-16LE, UTF-16BE, hex in any case, and base64 or base64url at any byte alignment.
+A match is refused with `SECRET_IN_RESPONSE`.
+The scan cannot see a credential inside a compressed archive, such as zip or tar.gz, or inside an encrypted file.
+Credentials shorter than 8 characters are not scanned for, so that a short value does not refuse harmless binaries.
 Paths with slashes in the file, ref or archive name, such as `repos/o/r/archive/refs/heads/main.zip`, are matched as one parameter.
 These reads keep the 2,000,000-byte response limit and the 100,000-character output limit.
 Secret query fields are usage errors with exit code 2.
@@ -250,6 +253,7 @@ Each file is limited to 10000000 bytes; symlinks, unsafe portable basenames and 
 Use an existing `--dir`, or `--output FILE` for exactly one attachment.
 These commands and `run download` are labelled `local-write` because they write files on the local disk.
 They change nothing at Gitea, so `GITEA_AXI_READ_ONLY` and the write settings do not block them.
+Artium should treat `local-write` as a local file change that changes nothing at Gitea, so the administrator's read or write choice does not gate it, while Artium's own rules for local paths still apply.
 `--sha256 DIGEST` verifies an independently known digest for one selected file; `--content-type TYPE` requires that MIME type.
 Downloads verify metadata identity again before requesting `/attachments/UUID` on the selected origin, independently bound to 10000000 bytes per response.
 This binary route is [source-derived](evidence/binary-transfer-contract.md); private-token compatibility, direct object storage and live commissioning remain pending.

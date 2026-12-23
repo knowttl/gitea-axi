@@ -49,10 +49,31 @@ export function controlText(value: string) {
   return value;
 }
 
+export const minimumScannedSecretLength = 8;
+
+function base64Cores(form: Buffer): string[] {
+  return [0, 1, 2].flatMap(offset => {
+    const encoded = Buffer.concat([Buffer.alloc(offset), form]).toString('base64');
+    const core = encoded.slice(Math.ceil(offset * 8 / 6), Math.floor((offset + form.length) * 8 / 6));
+    return [core, core.replaceAll('+', '-').replaceAll('/', '_')];
+  });
+}
+
+function utf16be(form: string) {
+  const bytes = Buffer.from(form, 'utf16le');
+  for (let index = 0; index < bytes.length; index += 2) [bytes[index], bytes[index + 1]] = [bytes[index + 1]!, bytes[index]!];
+  return bytes;
+}
+
 export function bytesContainSecret(bytes: Buffer): boolean {
-  return secrets.some(secret => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)].some(form =>
-    [Buffer.from(form), Buffer.from(form, 'utf16le'), Buffer.from(Buffer.from(form).toString('base64')), Buffer.from(Buffer.from(form).toString('base64url')),
-      Buffer.from(Buffer.from(form).toString('hex')), Buffer.from(Buffer.from(form).toString('hex').toUpperCase())].some(encoded => bytes.includes(encoded))));
+  const text = bytes.toString('latin1');
+  const lower = text.toLowerCase();
+  return secrets.filter(secret => secret.length >= minimumScannedSecretLength).some(secret =>
+    [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)].some(form => {
+      const utf8 = Buffer.from(form);
+      return [utf8, Buffer.from(form, 'utf16le'), utf16be(form)].some(encoded => bytes.includes(encoded))
+        || lower.includes(utf8.toString('hex')) || base64Cores(utf8).some(core => text.includes(core));
+    }));
 }
 
 export function redact(value: unknown): unknown {

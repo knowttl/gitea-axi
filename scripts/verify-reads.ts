@@ -7,8 +7,8 @@ import { chmod, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promis
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decode } from '@toon-format/toon';
 import { readHost } from './read-host.ts';
 import { scenarioPackage } from './verification-package.ts';
@@ -127,9 +127,7 @@ const server = createServer((request, response) => {
   if (url.pathname.startsWith('/api/v1/admin/emails')) { response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify([{ email: 'user@example.test', user_id: 1, username: 'sample', verified: true, primary: true }])); return; }
   if (url.pathname === base + '/archive/refs/heads/main.zip') { response.writeHead(200, { 'content-type': 'application/zip' }).end(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xfe])); return; }
   if (url.pathname.startsWith(base + '/media/leak-')) {
-    const form = url.pathname.split('leak-')[1]!;
-    const secret = Buffer.from(form === 'base64' ? Buffer.from(canary).toString('base64') : form === 'utf16' ? '' : canary, 'utf8');
-    response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(Buffer.concat([Buffer.from([0xff, 0xfe, 0x00]), form === 'utf16' ? Buffer.from(canary, 'utf16le') : secret, Buffer.from([0xff])]));
+    response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(Buffer.concat([Buffer.from([0xff, 0xfe, 0x00]), leakBody(url.pathname.split('leak-')[1]!), Buffer.from([0xff])]));
     return;
   }
   if (url.pathname === base + '/archive/main.zip') { response.writeHead(200, { 'content-type': 'application/octet-stream' }).end(Buffer.from([0x50, 0x4b, 0xff, 0x00])); return; }
@@ -138,6 +136,20 @@ const server = createServer((request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   if (url.pathname.endsWith('/statuses')) server.emit('check-read');
 });
+function leakBody(form: string): Buffer {
+  const aligned = /^(base64|base64url)-([012])$/.exec(form);
+  if (aligned) {
+    const encoded = Buffer.concat([Buffer.alloc(Number(aligned[2]), 1), Buffer.from(canary), Buffer.from([0xfc])]).toString(aligned[1] as BufferEncoding);
+    return Buffer.from(encoded);
+  }
+  if (form === 'utf16') return Buffer.from(canary, 'utf16le');
+  if (form === 'utf16be') return Buffer.from(Buffer.from(canary, 'utf16le').map((_, index, bytes) => bytes[index ^ 1]!));
+  if (form === 'hex-mixed') {
+    let letters = 0;
+    return Buffer.from([...Buffer.from(canary).toString('hex')].map(character => /[a-f]/.test(character) && letters++ % 2 ? character.toUpperCase() : character).join(''));
+  }
+  return Buffer.from(canary);
+}
 async function run(executable: string, argv: string[], options: RunOptions = {}) {
   const child = spawn(executable, argv, { cwd: options.cwd ?? scratch, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
@@ -387,13 +399,24 @@ try {
     const nested = await invoke(['api', base + '/archive/refs/heads/main.zip', '--json']);
     assert.deepEqual([nested.data, nested.encoding, nested.bytes], [Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xfe]).toString('base64'), 'base64', 5]);
     // A binary body cannot be redacted after encoding, so a configured credential in any common encoding withholds it.
-    for (const form of ['raw', 'base64', 'utf16']) {
+    for (const form of ['raw', 'base64-0', 'base64-1', 'base64-2', 'base64url-1', 'base64url-2', 'utf16', 'utf16be', 'hex-mixed']) {
       const sent = requests.length;
       const withheld = await invoke(['api', base + '/media/leak-' + form, '--json'], 1);
       assert.equal(withheld.error.code, 'SECRET_IN_RESPONSE');
       assert.equal(requests.length, sent + 1);
     }
     assert.equal((await invoke(['api', 'GET', 'version', '-X', ''], 2, {}, false)).error.code, 'USAGE');
+    // The scan works for every secret length modulo 3 at every alignment, and a short secret does not refuse harmless bytes.
+    const scanner = await import(pathToFileURL(join(dirname(bin), 'credentials.js')).href) as { registerSecret(value: string): void; bytesContainSecret(bytes: Buffer): boolean };
+    for (const secret of ['scan-secret-8', 'scan-secret-09', 'scan-secret-010']) {
+      scanner.registerSecret(secret);
+      for (const offset of [0, 1, 2]) for (const encoding of ['base64', 'base64url'] as const) {
+        const body = Buffer.concat([Buffer.from([0xfe]), Buffer.from(Buffer.concat([Buffer.alloc(offset, 7), Buffer.from(secret), Buffer.from([9, 9])]).toString(encoding)), Buffer.from([0xff])]);
+        assert.equal(scanner.bytesContainSecret(body), true, secret + ' ' + encoding + ' ' + offset);
+      }
+    }
+    scanner.registerSecret('abc');
+    assert.equal(scanner.bytesContainSecret(Buffer.from([0x50, 0x4b, 0x61, 0x62, 0x63, 0xff])), false);
     const afterAllowed = requests.length;
     // Unsafe and unclassified paths are refused by hosted admission before CLI execution.
     for (const [path, exitCode, errorCode, admissionCode] of [
