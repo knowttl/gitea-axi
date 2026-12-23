@@ -191,9 +191,18 @@ try {
       check(name + ' HOME writes nothing into the working directory', await readdir(scratch), workingDirectory);
     }
     const healthy = { '.codex/hooks.json': '{"hooks":{"Stop":[]}}\n', '.config/opencode/plugins/other.js': 'export default {}\n' };
-    for (const [name, text] of [['dotted false', 'features.hooks = false\n'], ['inline table', 'features = { other = true }\n'], ['multiline string containing a table header', 'note = """\n[features]\n"""\n'],
-      ['malformed TOML', 'model = "x"\n[features\n'], ['non-table features', 'features = 1\n']] as const) {
-      await refused('Codex config with ' + name, { ...healthy, '.codex/config.toml': text, '.claude/settings.json': '{"theme":"dark"}\n' });
+    for (const [name, files, prepare] of [
+      ['missing', {}, async () => {}],
+      ['with hooks = false', { '.codex/config.toml': '[features]\nhooks = false\n' }, async () => {}],
+      ['invalid', { '.codex/config.toml': 'model = "x"\n[features\n' }, async () => {}],
+      ['read only', { '.codex/config.toml': '[features]\nhooks = false\n' }, () => chmod(codexConfig, 0o400)],
+      ['symlinked', { '.codex/hooks.json': '{}\n', 'dotfiles/codex.toml': 'features.hooks = false\n' }, () => symlink(join(agents, 'dotfiles/codex.toml'), codexConfig)],
+    ] as const) {
+      await seed(files); await prepare();
+      const config = (rows: Row) => Object.entries(rows).filter(([path]) => path === '.codex/config.toml' || path.startsWith('dotfiles/'));
+      const before = await snapshot(), status = ((await setup(0)).hooks as Row).status, after = await snapshot();
+      await setup(0);
+      check('Codex config.toml ' + name + ' stays byte for byte unchanged and a second run writes nothing', [status, config(after), await snapshot()], ['installed', config(before), after]);
     }
     await refused('Malformed Claude settings', { ...healthy, '.codex/config.toml': 'model = "x"\n', '.claude/settings.json': '{ "private": "CANARY-S6-settings" ' }, 'HOOK_INSTALL_FAILED', durable, 'CANARY-S6-settings');
     await refused('Non-list Claude SessionStart', { ...healthy, '.claude/settings.json': '{"hooks":{"SessionStart":{"matcher":""}}}\n' });
@@ -203,7 +212,7 @@ try {
     const brokenBefore = await snapshot();
     check('Broken Claude settings symlink refuses untouched', [((await setup(1)).error as Row).code, await snapshot(), await readdir(staging)], ['HOOK_INSTALL_FAILED', brokenBefore, []]);
     await seed({});
-    check('An empty home installs every agent', [((await setup(0)).hooks as Row).status, await readFile(codexConfig, 'utf8')], ['installed', '[features]\nhooks = true\n']);
+    check('An empty home installs every agent without creating Codex config.toml', [((await setup(0)).hooks as Row).status, await readdir(join(agents, '.codex'))], ['installed', ['hooks.json']]);
     await seed({ '.claude/settings.json': '{"hooks":{"SessionStart":[]}}\n', '.codex/hooks.json': '{"hooks":{}}\n' });
     check('Empty hook containers are accepted', ((await setup(0)).hooks as Row).status, 'installed');
     for (const [name, text] of [['dotted', 'features.hooks = true\n'], ['inline', 'features = { hooks = true, other = 1 }\n'], ['table', '# keep this comment\n[features]\nhooks = true\n']] as const) {
@@ -228,7 +237,7 @@ try {
       { theme: 'dark', hooks: { SessionStart: [unrelated, sessionStart], PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'guard' }] }] } });
     check('Claude settings symlink and file mode are kept', [await readlink(claude), (await stat(linkTarget)).mode & 0o7777], [linkTarget, 0o640]);
     check('Codex receives one valid hook', await managed(codexHooks), { hooks: { SessionStart: [sessionStart] } });
-    check('Codex hooks feature is enabled keeping comments and unrelated configuration', await readFile(codexConfig, 'utf8'), '# user comment\nmodel = "example"\n\n[features]\nother = true\nhooks = true\n');
+    check('Codex config.toml is left as it was', await readFile(codexConfig, 'utf8'), '# user comment\nmodel = "example"\n\n[features]\nother = true\n');
     const plugin = await readFile(opencode, 'utf8');
     check('OpenCode plugin is managed and runs the hook without a shell', [plugin.includes('axi-sdk-js managed opencode plugin: gitea-axi-hook'), plugin.includes('const command = ' + JSON.stringify(command) + ';'), plugin.includes('shell: false')], [true, true, true]);
     check('No staging or temporary files remain', [await readdir(staging), Object.keys(await snapshot()).filter(name => name.endsWith('.tmp'))], [[], []]);

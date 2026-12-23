@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { computeSessionStartHookRemoval, installSessionStartHooks } from 'axi-sdk-js';
 import type { HookSettings } from 'axi-sdk-js';
-import { parse } from 'smol-toml';
 import { CliError } from './error.js';
 
 const marker = 'gitea-axi-hook';
@@ -14,7 +13,6 @@ const pluginMarker = 'axi-sdk-js managed opencode plugin: ' + marker;
 const targets = [
   { agent: 'claude', path: '.claude/settings.json', kind: 'json' },
   { agent: 'codex', path: '.codex/hooks.json', kind: 'json' },
-  { agent: 'codex', path: '.codex/config.toml', kind: 'toml' },
   { agent: 'opencode', path: '.config/opencode/plugins/axi-gitea-axi-hook.js', kind: 'plugin' },
 ] as const;
 type Target = (typeof targets)[number] & { file: string; real: string; bytes: Buffer | undefined; mode: number | undefined };
@@ -75,12 +73,6 @@ function settings(target: Target, bytes = target.bytes): Json {
   return value;
 }
 
-function toml(target: Target, bytes = target.bytes): Json {
-  try { return parse(bytes ? bytes.toString('utf8') : '') as Json; } catch {
-    return refuse(target.file + ' is not valid TOML. Fix it, or set hooks = true in its [features] table by hand, then rerun gitea-axi setup hooks');
-  }
-}
-
 function managed(value: Json) {
   const groups = object(value.hooks) && Array.isArray(value.hooks.SessionStart) ? value.hooks.SessionStart as unknown[] : [];
   return groups.flatMap(group => object(group) && Array.isArray(group.hooks) ? group.hooks as unknown[] : [])
@@ -131,11 +123,12 @@ export function setupHooks() {
   const home = homedir();
   if (!isAbsolute(home)) refuse('The home directory is not an absolute path. Set HOME to an absolute path, then rerun gitea-axi setup hooks');
   const current = targets.map(target => read(home, target));
-  const originals = current.map(target => target.kind === 'json' ? settings(target) : target.kind === 'toml' ? toml(target) : {});
+  const originals = current.map(target => target.kind === 'json' ? settings(target) : {});
   const plugin = current.find(target => target.kind === 'plugin')!;
   if (plugin.bytes && !plugin.bytes.toString('utf8').includes(pluginMarker)) refuse(plugin.file + ' is not managed by gitea-axi. Move it aside, then rerun gitea-axi setup hooks');
 
   // The shared SDK edits a private copy; only validated results reach the agents' files.
+  // Its Codex config.toml edit stays in that copy, so setup never reads or changes the real one.
   const staging = mkdtempSync(join(tmpdir(), 'gitea-axi-hooks-'));
   try {
     for (const target of current) {
@@ -158,20 +151,6 @@ export function setupHooks() {
           refuse('Agent hook installation would change unrelated settings in ' + target.file + '. Add the gitea-axi-hook SessionStart hook by hand');
         }
         commands.add(hooks[0]!.command);
-      } else if (target.kind === 'toml') {
-        const original = originals[index]!;
-        const features = original.features;
-        if (features !== undefined && !object(features)) refuse(target.file + ': features is not a table. Set features.hooks = true by hand, then rerun gitea-axi setup hooks');
-        if (object(features) && features.hooks === true) staged[index] = target.bytes;
-        else {
-          const expected = toml(target);
-          expected.features = Object.assign(Object.create(null) as Json, features, { hooks: true });
-          let result: unknown;
-          try { result = parse(bytes.toString('utf8')); } catch { result = undefined; }
-          if (!isDeepStrictEqual(result, expected)) {
-            refuse('Enabling hooks automatically would change or break other settings in ' + target.file + '. Set features.hooks = true in it by hand, then rerun gitea-axi setup hooks');
-          }
-        }
       } else if (!bytes.toString('utf8').includes(pluginMarker)) refuse('Agent hook installation produced no managed plugin for ' + target.file);
     });
     if (commands.size !== 1) refuse('Agent hook installation registered inconsistent commands');

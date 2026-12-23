@@ -47,10 +47,12 @@ Anonymous reads need an explicit `--origin`, for example `gitea-axi issue list -
 
 The generated [skill](generated/SKILL.md) is the full command reference for agents.
 After `npm install -g @knowttl/gitea-axi`, run `gitea-axi setup hooks` to register session context for Claude Code, Codex and OpenCode through the shared `axi-sdk-js` installer.
-It writes one marker-matched SessionStart entry to `~/.claude/settings.json` and `~/.codex/hooks.json`, enables `[features].hooks` in `~/.codex/config.toml` and adds a managed plugin under `~/.config/opencode/plugins/`.
+It writes one marker-matched SessionStart entry to `~/.claude/settings.json` and `~/.codex/hooks.json` and adds a managed plugin under `~/.config/opencode/plugins/`.
+Setup never reads, creates or changes `~/.codex/config.toml`.
+Codex 0.124.0 and later run hooks by default, so only someone who turned hooks off needs to act: set `hooks = true` under `[features]` in that file, or `codex_hooks = true` on Codex 0.124.0 to 0.128.0.
 Rerunning it repairs stale or duplicate managed entries and leaves unrelated configuration unchanged.
 The shared installer edits a private staging copy first.
-Setup checks every result before it touches a real file, and the Codex `config.toml` result is compared with a TOML parser so only `features.hooks` may change.
+Setup checks every result before it touches a real file.
 Each changed file is then replaced atomically, keeping its mode, symbolic link and unrelated content.
 Setup refuses, changing nothing, when a file is malformed, a broken link, edited by another hook that mentions `gitea-axi-hook`, or would need any other change.
 The error names the file and the manual step instead.
