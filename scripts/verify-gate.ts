@@ -61,6 +61,8 @@ assert.deepEqual(
   ['docs/changelog-policy.md:1', 'docs/guide.MD:1', 'docs/notes.markdown:1'],
 );
 assert.deepEqual(fixtureOffences({ 'README.md': 'Folders named no-mistakes-worktree are ignored.\n' }), []);
+assert.deepEqual(fixtureOffences({ 'docs/guide.md': 'The tool refuses `.no-mistakes` directories as targets.\n' }), ['docs/guide.md:1']);
+assert.deepEqual(fixtureOffences({ 'README.md': 'Configure `.no-mistakes.yaml` first.\n' }), ['README.md:1']);
 
 const offences = gateOffences(root);
 assert.deepEqual(offences, [], `The retired gate is still referenced: ${offences.join(', ')}`);
