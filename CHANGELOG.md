@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/knowttl/gitea-axi/compare/gitea-axi-v0.2.0...gitea-axi-v0.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* hide everything 0.1 hid in hosted runs ([#94](https://github.com/knowttl/gitea-axi/issues/94)) ([5f23a09](https://github.com/knowttl/gitea-axi/commit/5f23a09b5263aefd3d88971e25d84dc23aaec169))
+
 ## [0.2.0](https://github.com/knowttl/gitea-axi/compare/gitea-axi-v0.1.5...gitea-axi-v0.2.0) (2026-12-24)
 
 
