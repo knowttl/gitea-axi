@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/knowttl/gitea-axi/compare/gitea-axi-v0.2.1...gitea-axi-v0.2.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* keep raw writes with many secret fields fast ([#96](https://github.com/knowttl/gitea-axi/issues/96)) ([de94da1](https://github.com/knowttl/gitea-axi/commit/de94da1d69c76c20487bb5e61a6c37c0160ed48f))
+
 ## [0.2.1](https://github.com/knowttl/gitea-axi/compare/gitea-axi-v0.2.0...gitea-axi-v0.2.1) (2026-12-24)
 
 
