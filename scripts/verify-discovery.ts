@@ -183,6 +183,7 @@ try {
     }
     check('Temporary installs refuse hook registration before agent configuration writes', [((await setup(1, agentEnv)).error as Row).code, await readdir(agents)], ['HOOK_INSTALL_FAILED', []]);
     await refused('Worktree build', {}, 'HOOK_INSTALL_FAILED', { ...durable, GITEA_AXI_TEST_WORKTREE: '1' });
+    await refused('Shared memory install', {}, 'HOOK_INSTALL_FAILED', { ...durable, GITEA_AXI_TEST_HOOK_PATH: '/dev/shm/gitea-axi/dist/gitea-axi-hook.js' });
     await refused('Path needing shell quoting', {}, 'HOOK_INSTALL_FAILED', { ...durable, GITEA_AXI_TEST_HOOK_PATH: '/opt/gitea axi/dist/gitea-axi-hook.js' });
     for (const [variable, value] of [['GITEA_AXI_PROFILE', 'artium'], ['GITEA_AXI_CREDENTIAL_REVISION', 'synthetic'], ['GITEA_AXI_HOST_WRITE_OPERATIONS', 'synthetic']] as const) await refused('Hosted ' + variable + ' alone', {}, 'READ_ONLY', { ...durable, [variable]: value });
     const workingDirectory = await readdir(scratch);
@@ -213,6 +214,9 @@ try {
     check('Broken Claude settings symlink refuses untouched', [((await setup(1)).error as Row).code, await snapshot(), await readdir(staging)], ['HOOK_INSTALL_FAILED', brokenBefore, []]);
     await seed({});
     check('An empty home installs every agent without creating Codex config.toml', [((await setup(0)).hooks as Row).status, await readdir(join(agents, '.codex'))], ['installed', ['hooks.json']]);
+    const lookalike = '/dev/shm-tools/gitea-axi/dist/gitea-axi-hook.js';
+    await seed({});
+    check('A permanent folder that only shares the /dev/shm prefix installs', ((await setup(0, { ...durable, GITEA_AXI_TEST_HOOK_PATH: lookalike })).hooks as Row).command, lookalike);
     await seed({ '.claude/settings.json': '{"hooks":{"SessionStart":[]}}\n', '.codex/hooks.json': '{"hooks":{}}\n' });
     check('Empty hook containers are accepted', ((await setup(0)).hooks as Row).status, 'installed');
     for (const [name, text] of [['dotted', 'features.hooks = true\n'], ['inline', 'features = { hooks = true, other = 1 }\n'], ['table', '# keep this comment\n[features]\nhooks = true\n']] as const) {
