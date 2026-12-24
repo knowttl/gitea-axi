@@ -43,10 +43,11 @@ function validateProfile(profile: unknown): asserts profile is Profile {
 export const hostedCall = () => process.env.GITEA_AXI_HOSTED === '1' || process.env.GITEA_AXI_PROFILE === 'artium' ||
   process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined || process.env.GITEA_AXI_HOST_WRITE_OPERATIONS !== undefined;
 const secrets = new Set<string>();
-let forms: string[] = [];
+const forms = new Set<string>();
 // The forms 0.1 looked for, in its order. New forms stay out, because hiding one earlier can keep a 0.1 pattern from matching.
 const formerForms = new Set<string>();
-let anyForm: RegExp | undefined;
+// Longest first, with one pattern that finds any of them. Built at the first search after a change, because one request can register thousands of values.
+let search: { forms: string[]; anyForm: RegExp | undefined } | undefined;
 let formPasses = 0;
 export const replacementPasses = () => formPasses;
 export const minimumScannedSecretLength = 8;
@@ -63,8 +64,14 @@ export function registerSecret(value: string, former = true) {
   try { added.push(...urlForms(value)); plain.push(encodeURIComponent(value)); } catch { /* A lone surrogate has no URL form. */ }
   if (former) for (const form of plain) formerForms.add(form);
   if (value.length >= minimumScannedSecretLength) added.push(...base64Cores(Buffer.from(value)));
-  forms = [...new Set([...forms, ...added.filter(Boolean)])].sort((a, b) => b.length - a.length);
-  anyForm = new RegExp(forms.map(formSource).join('|'));
+  for (const form of added) if (form) forms.add(form);
+  search = undefined;
+}
+
+function formSearch() {
+  if (search) return search;
+  const sorted = [...forms].sort((a, b) => b.length - a.length);
+  return search = { forms: sorted, anyForm: sorted.length ? new RegExp(sorted.map(formSource).join('|')) : undefined };
 }
 
 export type WriteSetting = { allowWrites: boolean; operations?: string[] };
@@ -269,6 +276,7 @@ function redactText(value: string, maximum = value.length): string {
 
 function findSecrets(text: string, report: Add): void {
   const patterns = [parameterRule, userinfoRule, ...(hostedCall() ? [] : [sshRule]), accountKeyRule, jwtRule, privateKeyRule];
+  const { forms, anyForm } = formSearch();
   const known = anyForm?.test(text) ?? false;
   let found = false;
   const add: Add = (start, end) => { found = true; report(start, end); };
