@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,26 @@ import { prepareVerificationPackage, denyNetworkOption, verificationTarballEnv }
 import { verifyPackage } from './verify-package.ts';
 
 const entry = fileURLToPath(new URL('verify.ts', import.meta.url));
+
+// Check the explicit routes without importing executable scenarios into the suite process.
+const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { scripts: Record<string, string> };
+const commands = [manifest.scripts.test, manifest.scripts['test:full']].join(' ');
+const wired = Array.from(commands.matchAll(/scripts\/(verify-[\w.-]+\.ts)\b/g), match => match[1]);
+for (const file of [import.meta.filename, entry]) {
+  for (const line of (await readFile(file, 'utf8')).split('\n')) {
+    const imported = line.match(/^\s*(?:import (?!type ).* from |await import\()['"]\.\/(verify-[\w.-]+\.ts)['"]/);
+    const spawned = line.match(/^\s*await run\(process\.execPath, \[['"]scripts\/(verify-[\w.-]+\.ts)['"]/);
+    const name = imported?.[1] ?? spawned?.[1];
+    if (name) wired.push(name);
+  }
+}
+for (const name of await readdir(new URL('./', import.meta.url))) {
+  if (!name.startsWith('verify-') || !name.endsWith('.ts')) continue;
+  const count = wired.filter(route => route === name).length;
+  assert(count, 'Unwired verification module: ' + name);
+  assert.equal(count, 1, 'Duplicate verification route: ' + name);
+}
+
 const scratch = await mkdtemp(join(tmpdir(), 'gitea-axi-package-'));
 try {
   const prepared = prepareVerificationPackage(scratch);
