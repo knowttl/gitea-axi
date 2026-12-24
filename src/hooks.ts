@@ -24,7 +24,7 @@ const object = (value: unknown): value is Json => Boolean(value) && typeof value
 
 // Hooks outlive the install that registered them, so refuse temporary, npx-cached and worktree builds.
 function assertDurable(target: string) {
-  const roots = [tmpdir(), '/tmp', '/var/tmp', '/private/tmp'].map(path => existsSync(path) ? realpathSync(path) : path);
+  const roots = [tmpdir(), '/tmp', '/var/tmp', '/private/tmp', '/dev/shm'].map(path => existsSync(path) ? realpathSync(path) : path);
   const temporary = roots.some(root => {
     const path = relative(root, target);
     return path === '' || !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
