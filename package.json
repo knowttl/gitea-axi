@@ -1,6 +1,6 @@
 {
   "name": "@knowttl/gitea-axi",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "An agent CLI for Gitea repository workflows",
   "license": "MIT",
   "repository": {
