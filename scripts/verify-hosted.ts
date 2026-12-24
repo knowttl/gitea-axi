@@ -29,8 +29,9 @@ GET repos/{owner}/{repo}/actions/runners/registration-token|GET repos/{owner}/{r
 PATCH repos/{owner}/{repo}/hooks/{id}|POST repos/{owner}/{repo}/push_mirrors|GET user/actions/runners/registration-token
 GET user/applications/oauth2|POST user/applications/oauth2|GET user/applications/oauth2/{id}|PATCH user/applications/oauth2/{id}
 GET user/hooks|POST user/hooks|GET user/hooks/{id}|PATCH user/hooks/{id}`.trim().split(/[|\n]/).map(line => line.split(' ') as [string, string]);
-// The routes from "GET orgs/{org}/actions/runners/registration-token" on return another party's secret, so an explicit showSecrets: true opens them.
-const openedBySwitch = refusedByFormer.slice(refusedByFormer.findIndex(([, path]) => path.startsWith('orgs/')));
+// These return another party's secret, so an explicit showSecrets: true opens them: the routes from "GET orgs/{org}/actions/runners/registration-token" on, and these five admin routes.
+const openedAdmin = ['GET admin/hooks', 'POST admin/hooks', 'GET admin/hooks/{id}', 'PATCH admin/hooks/{id}', 'GET admin/runners/registration-token'];
+const openedBySwitch = refusedByFormer.filter((route, index) => index >= refusedByFormer.findIndex(([, path]) => path.startsWith('orgs/')) || openedAdmin.includes(route.join(' ')));
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const scratch = await mkdtemp(join(root, '.hosted-check-'));
@@ -63,6 +64,10 @@ const server = createServer((request, response) => {
       return;
     }
     if (failure && path === base + '/labels') return json({ message: failure }, 500);
+    const hook = { id: 7, type: 'gitea', active: true, config: { url: 'https://hooks.example.test/x', secret: 'ADMIN-SECRET-7713' } };
+    if (path === '/api/v1/admin/hooks') return method === 'GET' ? json([hook]) : json(hook, 201);
+    if (path === '/api/v1/admin/hooks/7') return json(hook);
+    if (path === '/api/v1/admin/runners/registration-token') return json({ token: 'ADMIN-SECRET-7713' });
     if (path === '/api/v1/version') return json({ version: '1.23.4' });
     if (path === base) return json({ id: 1, name: 'demo', full_name: 'sample/demo', owner: user, default_branch: 'main', private: false });
     if (path === base + '/issues') return method === 'GET' ? json([{ ...issue, title }], 200, link ? { link } : {}) : json({ ...issue, ...JSON.parse(body) as Row, id: 102, number: 2 }, 201);
@@ -151,12 +156,12 @@ try {
   assert.match((await invoke(['api', 'POST', 'repos/sample/demo/issues', '--raw-field', 'title=refuse 403 json'], 1, plain, hostedWrites)).value.error.reason, new RegExp(vendor));
 
   // Refusals through the CLI, before anything is sent.
-  const everything = { GITEA_AXI_HOST_WRITE_OPERATIONS: 'adminRenameUser,adminEditUser,adminCreateHook' };
-  const shown = await home({ showSecrets: true, writes: { allowWrites: true, operations: ['adminRenameUser', 'adminEditUser', 'adminCreateHook'] } });
+  const everything = { GITEA_AXI_HOST_WRITE_OPERATIONS: 'adminRenameUser,adminEditUser,adminCreateHook' }, writes = { allowWrites: true, operations: ['adminRenameUser', 'adminEditUser', 'adminCreateHook'] };
+  const shown = await home({ showSecrets: true, writes }), notShown = await home({ showSecrets: false, writes });
   const admin = 'Administrative API routes are refused', download = 'Text and binary download routes are refused; only JSON metadata reads are available';
   const sentBefore = requests.length;
   const cases: [string[], string, string][] = [
-    [['api', 'admin/users'], 'READ_ONLY', admin + '; only metadata reads are available'], [['api', 'admin/hooks'], 'READ_ONLY', admin + '; only metadata reads are available'],
+    [['api', 'admin/users'], 'READ_ONLY', admin + '; only metadata reads are available'],
     [['api', 'POST', 'admin/users/sample/rename', '--raw-field', 'new_username=other'], 'READ_ONLY', admin], [['api', 'PATCH', 'admin/users/sample', '--field', 'must_change_password=true'], 'READ_ONLY', admin],
     [['api', 'repos/sample/demo/raw/a.txt'], 'READ_ONLY', download], [['api', 'repos/sample/demo/archive/main.zip'], 'READ_ONLY', download], [['api', 'repos/sample/demo/pulls/1.diff'], 'READ_ONLY', download],
     [['api', 'repos/sample/demo/issues/'], 'READ_ONLY', 'Only classified reads are available'], [['api', 'repos/sample//demo/issues'], 'READ_ONLY', 'Only classified reads are available'],
@@ -166,7 +171,19 @@ try {
   for (const [argv, code, reason] of cases) {
     for (const result of await Promise.all([plain, shown].map(directory => invoke(argv, 1, directory, everything)))) assert.deepEqual(result.value.error, { code, operation: 'api', reason }, argv.join(' '));
   }
+  // The setting opens admin hooks and the admin runner token, and the write checks still apply.
+  const hookBody = join(shown, 'hook.json'), createHook = ['api', 'POST', 'admin/hooks', '--input', hookBody], reads = ['admin/hooks', 'admin/hooks/7', 'admin/runners/registration-token'];
+  await writeFile(hookBody, JSON.stringify({ type: 'gitea', config: { url: 'https://hooks.example.test/x', content_type: 'json' } }), { mode: 0o600 });
+  for (const directory of [plain, notShown]) {
+    for (const path of reads) assert.deepEqual((await invoke(['api', path], 1, directory, everything)).value.error, { code: 'READ_ONLY', operation: 'api', reason: admin + '; only metadata reads are available' }, path);
+    assert.deepEqual((await invoke(createHook, 1, directory, everything)).value.error, { code: 'READ_ONLY', operation: 'api', reason: admin });
+  }
+  assert.equal((await invoke(createHook, 1, shown, { GITEA_AXI_HOST_WRITE_OPERATIONS: 'adminEditUser' })).value.error.reason, 'Write policy must explicitly allow adminCreateHook');
+  assert.equal((await invoke(createHook, 1, shown, { ...everything, GITEA_AXI_READ_ONLY: 'true' })).value.error.code, 'READ_ONLY');
   assert.equal(requests.length, sentBefore, 'A refused call sends nothing');
+  for (const path of reads) assert.match((await invoke(['api', path], 0, shown)).text, /ADMIN-SECRET-7713/, path + ' with showSecrets: true');
+  assert.match((await invoke(createHook, 0, shown, everything)).text, /ADMIN-SECRET-7713/);
+  assert.equal(requests.length, sentBefore + reads.length + 1);
 
   // A next link is checked like a call, so the vendor cannot hand out another spelling of the collection.
   link = `<${origin}${base}/issues?page=2&limit=1>; rel="next"`;

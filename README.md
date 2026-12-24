@@ -159,7 +159,7 @@ Raw reads accept `api [GET] <relative-path>`, including administrative routes, a
 Routes that mint or return the account's own access tokens are always refused.
 Routes that return or set another party's secret, such as hooks, runner registration tokens, push mirrors and creating or updating an OAuth2 application, open only with `showSecrets: true`.
 A hosted run refuses every credential route as earlier releases did, unless `showSecrets` is explicitly true, and then it opens only those secret routes.
-A hosted run also refuses every administrative route and every text or binary download route, whatever `showSecrets` says, as releases before 0.2 did.
+A hosted run also refuses every other administrative route and every text or binary download route, whatever `showSecrets` says, as releases before 0.2 did.
 Gitea decides whether the account may use an administrative route, and its HTTP 403 is returned as `PERMISSION_DENIED` with Gitea's message.
 Text and binary download routes, such as `raw`, `media`, `archive` and `.diff` or `.patch`, return `data`, `encoding` and `bytes`.
 `encoding` is `utf8` when the body is valid UTF-8 text, otherwise `base64`.
@@ -337,7 +337,7 @@ Gitea's permissions decide routes that set or delete a credential without return
 These are user passwords and other admin user changes, SSH keys added for another user, migrations, user Actions secrets and deleting an OAuth2 application.
 Send their secrets only in protected `--input`, never as `--field` values.
 The signing keys and the GPG verification token, which is challenge text, are reads.
-Hosted runs refuse all of these routes, and every administrative route, as earlier releases did.
+Hosted runs refuse all of these routes, and every administrative route except the secret routes below, as earlier releases did.
 Routes for the account's own access tokens stay refused.
 Routes that return or set another party's secret, which are hooks, runner registration tokens, push mirrors and creating or updating an OAuth2 application, are refused unless the profile sets `"showSecrets": true`, or `GITEA_AXI_SHOW_SECRETS=true` for an environment profile.
 OAuth2 application reads are open and hide the client secret unless `showSecrets` is on.

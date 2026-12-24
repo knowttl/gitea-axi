@@ -66,11 +66,12 @@ const ordinaryCredentialRoutes = new Map([['adminCreateUser', 'write'], ['adminE
 export const vendorSecretRouteHint = 'Routes that return or set another party\'s secret, such as hook secrets, runner registration tokens, push mirror passwords and OAuth2 client secrets, ' +
   'need showSecrets: true in the profile, or GITEA_AXI_SHOW_SECRETS=true for an environment profile.';
 
-// 0.1 refused these routes in every run. A hosted run still does, whatever showSecrets says, because its host decides on new access.
-const hostedRefusal = (route: Route) => route.path.startsWith('/api/v1/admin/') ? 'admin' : route.body && route.effect === 'read' ? 'download' : undefined;
+// 0.1 refused these routes in every run. A hosted run still does, except that showSecrets opens the admin routes for another party's secret.
+const hostedRefusal = (route: Route, vendorSecrets: boolean) => route.path.startsWith('/api/v1/admin/') ? vendorSecrets && vendorSecretOperations.has(route.operation) ? undefined : 'admin' :
+  route.body && route.effect === 'read' ? 'download' : undefined;
 export function effectFor(method: string, path: string, vendorSecrets = vendorSecretsVisible()) {
   const route = classifiedRoute(method, path);
-  const closed = route && hostedCall() ? hostedRefusal(route) : undefined;
+  const closed = route && hostedCall() ? hostedRefusal(route, vendorSecrets) : undefined;
   if (route && closed) return { ...route, effect: closed };
   const ordinary = route?.effect === 'credential' && !hostedCall() ? ordinaryCredentialRoutes.get(route.operation) : undefined;
   if (ordinary) return { ...route!, effect: ordinary };
@@ -81,7 +82,7 @@ export function effectFor(method: string, path: string, vendorSecrets = vendorSe
 export function vendorSecretRoute(input: string, method = 'GET') {
   try {
     const path = rawPath(input, method, true).path.split('?')[0]!;
-    return effectFor(method, path, false)?.effect === 'credential';
+    return ['admin', 'credential'].includes(effectFor(method, path, false)?.effect ?? '');
   } catch { return false; }
 }
 
