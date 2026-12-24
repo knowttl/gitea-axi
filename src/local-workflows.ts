@@ -9,12 +9,13 @@ import { repoPath, repositoryPlan, validateRepositoryWorkflow } from './repo-wor
 import { verifyPull } from './pulls.js';
 import { readPrivateFile, writePrivateFile } from './private-file.js';
 import { write } from './writes.js';
+import type { WriteSetting } from './credentials.js';
 import type { WritePlan } from './writes.js';
 import type { Options } from './reads.js';
 import type { Client } from './transport.js';
 import { stackWorkflow } from './stacks.js';
 
-export interface LocalIdentity { origin: string; token?: string | undefined; writes?: { allowWrites: boolean; operations: string[] } | undefined }
+export interface LocalIdentity { origin: string; token?: string | undefined; writes?: WriteSetting | undefined }
 export const usage = (message: string): never => { throw new CliError('USAGE', message, 2); };
 export const gap = (message: string): never => { throw new CliError('CAPABILITY_GAP', message); };
 export const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);

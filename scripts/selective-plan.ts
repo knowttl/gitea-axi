@@ -154,6 +154,7 @@ export const SELECTIVE_TARGETS: Readonly<Record<string, SelectiveTarget>> = {
   'scripts/verify-live-reads.ts': { modules: ['verify-live-reads'] },
   'scripts/verify-gate.ts': { modules: ['verify-gate'] },
   'scripts/verify-credentials.ts': { modules: ['verify-credentials'], tasks: ['S1.1'] },
+  'scripts/verify-access.ts': { tasks: ['S1.1'] },
   'scripts/verify-reads.ts': { tasks: ['S2.1', 'S2.2', 'S2.3', 'S2.4'] },
   'scripts/verify-writes.ts': { tasks: ['S3.1', 'S3.2'] },
   'scripts/verify-pulls.ts': { tasks: ['S3.3', 'S3.4'] },

@@ -56,6 +56,7 @@ const server = createServer(async (request, response) => {
   const assetRoute = /^(.*\/assets)(?:\/(\d+))?$/.exec(path);
   if (method !== 'GET') writes++;
   if (method !== 'GET' && (mode === 'permission' || mode === 'attachment-permission' && assetRoute) || mode === 'asset-list-permission' && assetRoute) status = 403;
+  else if (method !== 'GET' && mode === 'unavailable') status = 503;
   else if (valueRoute) {
     const [, inputCollection, kind, inputName] = valueRoute;
     const collection = inputCollection!.replace(/^(\/api\/v1\/orgs\/)([^/]+)/, (_, prefix: string, org: string) => prefix + org.toLowerCase());
@@ -186,7 +187,7 @@ try {
       const preview = await invoke([...args, '--preview'], 0, kind === 'secret' ? input : undefined);
       const changedCase = args.map(value => value === 'Team' ? 'team' : value);
       expect('Confirmation keeps exact organization casing ' + kind, (await invoke([...changedCase, '--confirm', preview.confirmation], 1, kind === 'secret' ? input : undefined)).error.code, 'CONFIRMATION_MISMATCH');
-      mode = 'permission';
+      mode = 'unavailable';
       expect('Uncertain organization write ' + kind, (await invoke([...args, '--confirm', preview.confirmation], 1, kind === 'secret' ? input : undefined)).error.code, 'WRITE_OUTCOME_UNKNOWN');
       mode = '';
       const before = writes;
@@ -209,7 +210,7 @@ try {
         pending.push({ argv, preview: await invoke([...argv, '--preview'], 0, body) });
       }
       const preview = await invoke([...args, '--preview'], 0, body);
-      mode = 'permission';
+      mode = 'unavailable';
       expect('Upgrade fixture dispatch is uncertain ' + kind, (await invoke([...args, '--confirm', preview.confirmation], 1, body)).error.code, 'WRITE_OUTCOME_UNKNOWN');
       mode = '';
       const receipts = join(scratch, 'state-' + journal, 'write-receipts');
@@ -276,7 +277,8 @@ try {
     const preview = await invoke([...argv, '--preview'], 0, secret);
     expect('Changed protected input invalidates confirmation', (await invoke([...argv, '--confirm', preview.confirmation], 1, secret + 'changed')).error.code, 'CONFIRMATION_MISMATCH');
     mode = 'permission'; journal++;
-    expect('Secret permission refusal cannot report success', (await execute(['secret', 'set', 'REFUSED', ...selected, '--input', '-'], 'updateRepoSecret', secret, 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
+    const secretRefusal = (await execute(['secret', 'set', 'REFUSED', ...selected, '--input', '-'], 'updateRepoSecret', secret, 1)).error;
+    expect('Secret permission refusal is definite and changed nothing', [secretRefusal.code, secretRefusal.reason.startsWith('Gitea refused the write, so nothing changed: ')], ['PERMISSION_DENIED', true]);
     mode = '';
     mode = 'wrong-value'; journal++;
     expect('Variable wrong readback cannot report success', (await execute(['variable', 'set', 'BAD', ...selected, '--body', 'expected'], 'createRepoVariable', undefined, 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
@@ -381,10 +383,10 @@ try {
     expect('Only completed file is retained', await readdir(directory), ['payload.bin']);
     mode = 'attachment-permission'; journal++;
     const partial = await execute(['issue', 'create', ...selected, '--title', 'Parent succeeds', '--attach', source], 'issueCreateIssue,issueCreateIssueAttachment', undefined, 1);
-    expect('Attachment failure retains created parent identity', [partial.error.code, partial.error.reason.includes('existing parent id=' + issues.at(-1)!.id + ' number=' + issues.at(-1)!.number)], ['WRITE_OUTCOME_UNKNOWN', true]);
+    expect('Attachment failure retains created parent identity', [partial.error.code, partial.error.reason.includes('existing parent id=' + issues.at(-1)!.id + ' number=' + issues.at(-1)!.number), partial.error.reason.includes('nothing changed')], ['WRITE_INCOMPLETE', true, false]);
     mode = 'permission'; journal++;
     const refused = join(scratch, 'refused.bin'); await writeFile(refused, bytes);
-    expect('Upload permission refusal is uncertain', (await execute(['release', 'upload', 'v1', ...selected, '--file', refused], 'repoCreateReleaseAttachment', undefined, 1)).error.code, 'WRITE_OUTCOME_UNKNOWN');
+    expect('Upload permission refusal is definite', (await execute(['release', 'upload', 'v1', ...selected, '--file', refused], 'repoCreateReleaseAttachment', undefined, 1)).error.code, 'PERMISSION_DENIED');
   }
   if (process.env.GITEA_AXI_ARTIUM_ROOT) {
     assert(process.env.GITEA_AXI_ARTIUM_MANIFEST, 'Frozen fixture manifest required');

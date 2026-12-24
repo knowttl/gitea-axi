@@ -1,6 +1,6 @@
 # gitea-axi
 
-Agent-facing Gitea CLI with private credential profiles, gated named writes and an open raw API passthrough.
+Agent-facing Gitea CLI with private credential profiles, named writes with preview and confirmation, and an open raw API passthrough.
 
 [Why](#why-this-exists) · [Quickstart](#quickstart) · [Commands](#commands) · [Safety](#safety) · [Configuration](#configuration) · [Limitations](#limitations) · [Development](#development) · [License](#license)
 
@@ -11,7 +11,7 @@ gitea-axi offers a bounded repository dashboard, detailed reads, Actions task su
 Output defaults to compact TOON, with optional JSON and structured errors.
 Reads are bounded, and named writes require an exact operation grant, a preview and a matching confirmation.
 `api GET` is a read and `api` with any other method is a write.
-Raw writes are sent directly, and Gitea's own permissions decide what the account may do.
+Raw writes are sent directly unless the profile `writes` setting restricts them, and Gitea's own permissions decide what the account may do.
 See [Limitations](#limitations) for verification scope.
 
 ## Quickstart
@@ -155,7 +155,10 @@ Cancellation preserves the last completed check result; before any completed res
 Commits without statuses return an empty check result; watches continue waiting for checks to register until the deadline or cancellation.
 `--fields` refuses unknown names and fields without an evidenced Gitea equivalent, and cannot combine with detail expansion flags.
 PR statusCheckRollup explicitly identifies partial commit statuses, and `fullDatabaseId` is a numeric vendor ID rather than a GraphQL node ID.
-Raw reads accept `api [GET] <relative-path>`, including administrative routes, and refuse absolute URLs, traversal, secret query fields, routes that return a credential and unclassified routes.
+Raw reads accept `api [GET] <relative-path>`, including administrative routes, and refuse absolute URLs, traversal, secret query fields and unclassified routes.
+Routes that mint or return the account's own access tokens are always refused.
+Routes that return or set another party's secret, such as hooks, runner registration tokens, push mirrors and creating or updating an OAuth2 application, open only with `showSecrets: true`.
+A hosted run refuses every credential route as earlier releases did, unless `showSecrets` is explicitly true, and then it opens only those secret routes.
 Gitea decides whether the account may use an administrative route, and its HTTP 403 is returned as `PERMISSION_DENIED` with Gitea's message.
 Text and binary download routes, such as `raw`, `media`, `archive` and `.diff` or `.patch`, return `data`, `encoding` and `bytes`.
 `encoding` is `utf8` when the body is valid UTF-8 text, otherwise `base64`.
@@ -287,7 +290,12 @@ These notes do not claim Gitea's native release-note generation or GitHub format
 ## Safety
 
 Named write commands are disabled unless `--allow-write` names every exact vendor operation needed by the command.
-A profile's optional `writes` object can narrow this grant with `allowWrites` and an `operations` array.
+`--allow-write` is the caller's own statement of intent, so it stays required even when the profile allows every write.
+A profile without a `writes` object allows every write, named or raw, and Gitea's own permissions decide what the account may do.
+A profile's optional `writes` object restricts named and raw writes alike.
+`"writes": { "allowWrites": false }` refuses every write, and `"allowWrites": true` without `operations` allows every write.
+A hosted run refuses `"allowWrites": true` without `operations`, so a hosted profile names its operations.
+An `operations` array allows only the exact Gitea operation IDs it names, and an empty array refuses every write.
 A hosted operation allow-list in `GITEA_AXI_HOST_WRITE_OPERATIONS` also takes precedence over command-line grants for named writes, and applies to raw writes.
 `GITEA_AXI_READ_ONLY` is an explicit opt-in: set to `true`, `1`, `yes` or `on` in any case, it refuses every write, named or raw, standalone or hosted.
 When it is unset or has any other value, it refuses nothing.
@@ -320,10 +328,20 @@ Integer route parameters on named writes require canonical decimal spelling, so 
 Use `api METHOD <relative-path>` or `api -X METHOD <relative-path>` with `POST`, `PUT`, `PATCH` or `DELETE`.
 The CLI sends routes classified as writes directly to Gitea, subject to `GITEA_AXI_READ_ONLY`.
 When `GITEA_AXI_HOST_WRITE_OPERATIONS` is set, a raw write is sent only if the list names the route's Gitea operation ID, such as `issueCreateComment`.
-Standalone raw writes require no profile `writes` grant, receipt or journal entry.
+A profile `writes` object restricts raw writes as it restricts named writes, and a refused raw write sends nothing.
+Raw writes need no receipt or journal entry.
 Using `--allow-write`, `--preview` or `--confirm` with `api` exits with code 2 before any request.
 Administrative routes are sent like any other write, and Gitea's site-admin check decides.
-Routes that create or return a credential, such as tokens, OAuth2 applications, hooks, runner registration tokens, push mirrors, migrations, user passwords and SSH keys added for another user, stay refused.
+Gitea's permissions decide routes that set or delete a credential without returning one, like any other write.
+These are user passwords and other admin user changes, SSH keys added for another user, migrations, user Actions secrets and deleting an OAuth2 application.
+Send their secrets only in protected `--input`, never as `--field` values.
+The signing keys and the GPG verification token, which is challenge text, are reads.
+Hosted runs refuse all of these routes as earlier releases did.
+Routes for the account's own access tokens stay refused.
+Routes that return or set another party's secret, which are hooks, runner registration tokens, push mirrors and creating or updating an OAuth2 application, are refused unless the profile sets `"showSecrets": true`, or `GITEA_AXI_SHOW_SECRETS=true` for an environment profile.
+OAuth2 application reads are open and hide the client secret unless `showSecrets` is on.
+API paths are normalized before any route rule, which merges repeated slashes and drops a trailing slash as Gitea does.
+A secret that the caller sends in protected `--input` stays hidden when Gitea echoes it, also with `showSecrets` on.
 Unclassified routes, traversal, encoded route separators and secret query fields are also refused.
 For a JSON body, use repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
 Use protected JSON `--input FILE` or `--input -` as an alternative to argv fields.
@@ -335,6 +353,8 @@ The result contains the vendor's JSON response under `data`.
 An empty response or a discarded secret response yields `data: null`.
 Raw writes have no automatic readback or reconciliation command.
 Use reads to check a raw write's outcome before retrying, including after `WRITE_OUTCOME_UNKNOWN` or `OUTPUT_LIMIT`.
+A raw write that fails before it is handed to the network returns `WRITE_NOT_SENT` and changed nothing.
+An HTTP 401 or 403 to a raw write returns `AUTH_REQUIRED` or `PERMISSION_DENIED` with Gitea's reason, also when it is plain text, and says that nothing changed.
 
 ### Named write recovery
 
@@ -343,6 +363,10 @@ The named write journal defaults to `$XDG_STATE_HOME/gitea-axi/writes.log`, othe
 The journal records hashes, operation identities and step states, without credentials or request bodies.
 Each attempt is persisted before dispatch.
 API timeouts, interrupted requests and partial failures return `WRITE_OUTCOME_UNKNOWN`, completed/pending step information and an exact `gitea-axi write reconcile CONFIRMATION_ID` command.
+A step that fails before it is handed to the network is recorded as `not-sent` in the receipt and the journal.
+A definite HTTP 401 or 403 to a step is recorded as `refused` with Gitea's reason.
+When that happens on the first step, the error says that nothing changed and the attempt is released, so a new preview can follow.
+When an earlier step already changed something, the error is `WRITE_INCOMPLETE` with the step states and the reconciliation command.
 Dispatched local Git failures retain their specific error code and include reconciliation information; stack recovery follows the [metadata and recovery contract](docs/local-stack-contract.md).
 Reconciliation performs complete metadata reads for inspection and never repeats a mutation.
 If its display is summarized as described above, use targeted reads to inspect the exact identity and requested fields before authorizing another attempt.
@@ -370,13 +394,27 @@ Without a host selector, file selection uses the explicit profile, otherwise the
 A host selector cannot construct an anonymous origin, bypass tokenOrigin binding or enable HTTP.
 Search commands support `--hostname` and `GH_HOST` with the same profile selection and credential binding checks.
 Hosted invocations refuse credential/configuration overrides and ignore ambient `GH_HOST` for the injected Artium profile.
+`GITEA_AXI_HOSTED=1` also marks a hosted run, so local workspace effects and hook installation stay refused there.
 On Linux, the config file must be owned by the invoking account and must not be group- or world-writable.
 Config files and file SecretRefs must be regular files; symlinks are refused.
 See [the credential schema](axi-credential.schema.json) for profile fields and env/file SecretRef shapes.
 `origin` and `tokenOrigin` must identify the same canonical origin.
 Inline tokens and secret arguments are refused.
-Resolved credentials are redacted from response and error string values before TOON or JSON serialization, including their JSON-escaped and URL-encoded forms.
-Redaction also masks recognized secret fields, secret query values, URL credentials, JWTs, private keys and account keys.
+Resolved credentials are redacted from response and error string values before TOON or JSON serialization, including their JSON-escaped, slash-escaped and URL-encoded forms, also in strict RFC 3986 form.
+Text that is cut, such as long bodies and refusal reasons, is redacted before it is cut, and a cut never splits a `[REDACTED]` mark.
+Credentials of 8 or more characters are also redacted as base64 or base64url text at any byte alignment.
+Redaction also masks credential fields such as `access_token`, `refresh_token`, `authorization`, `authorization_header` and `private_key`, secret query values, URL credentials, JWTs, private keys and account keys.
+Outside hosted runs a password in `ssh://` and `git://` URLs is hidden too.
+These scans run in time proportional to the text length.
+Vendor secret fields named `token`, `password`, `secret` or `client_secret`, such as hook secrets, runner registration tokens and OAuth2 client secrets, are hidden as `[REDACTED]` by default.
+A hosted run without the setting hides `token`, `password` and `secret` only, as earlier releases did.
+When a real value is hidden in the printed output, the output adds `secrets: { hidden: true, help }` naming the setting that shows them.
+The profile field `"showSecrets": true`, or `GITEA_AXI_SHOW_SECRETS=true` for an environment profile, shows them in ordinary output and results of executed writes.
+It is never a command line flag.
+A write preview always hides them, because it holds the caller's own request and the current state.
+The stored token, the credential fields above, PEM private keys and JWTs stay hidden with `showSecrets` on.
+Hosted runs with no `showSecrets` setting keep vendor secrets hidden and print exactly what earlier releases printed, with no notice.
+A value that is exactly `[REDACTED]`, empty, or the caller's own input raises no notice. Any other value raises it, also a vendor mask such as `********`.
 Generated confirmation IDs and fixed confirmation/reconciliation instructions remain intact when they overlap a protected value; payloads and upstream response text remain subject to redaction.
 The complete environment profile uses `GITEA_AXI_ORIGIN`, `GITEA_AXI_TOKEN_ORIGIN` and a JSON SecretRef in `GITEA_AXI_TOKEN`.
 Set `GITEA_AXI_ALLOW_INSECURE_HTTP=true` to permit HTTP for that environment profile; only the exact values `true` and `false` are accepted.

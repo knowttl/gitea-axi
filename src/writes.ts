@@ -14,7 +14,8 @@ import { verifyWorkflow } from './repo-workflows.js';
 import type { WorkflowVerification } from './repo-workflows.js';
 import { actionValues, verifyValue } from './action-values.js';
 import { verifyUploads } from './attachments.js';
-import { controlText, hostedCall } from './credentials.js';
+import { controlText, hostedCall, previewHidesSecrets, profileAllows } from './credentials.js';
+import type { WriteSetting } from './credentials.js';
 import { writeOutput } from './output.js';
 
 export interface WriteStep { method: string; path: string; payload?: unknown; local?: string; createdPull?: true; assetParent?: number; upload?: { name: string; type: string; base64: string; sha256: string; size: number } }
@@ -47,6 +48,18 @@ async function key(root: string) {
     if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) throw error;
   }
   return readPrivateFile(path, true);
+}
+
+async function journalState(confirmation: string, operation: string, attempt: string, step: number, state: string) {
+  try {
+    const journal = await open(logPath(), constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+    try {
+      const stat = await journal.stat();
+      if (!stat.isFile() || stat.uid !== process.getuid!() || (stat.mode & 0o077) !== 0) return;
+      await journal.writeFile(JSON.stringify({ confirmation, operation, attempt, step, state }) + '\n');
+      await journal.sync();
+    } finally { await journal.close(); }
+  } catch { /* The private receipt already records the state. */ }
 }
 
 export async function reconcile(client: Client, id: string, json = false) {
@@ -159,7 +172,7 @@ function verifyNamed(plan: WritePlan, results: unknown[], observations: Observat
   }
 }
 
-export async function write(client: Client, identity: { writes?: { allowWrites: boolean; operations: string[] } | undefined }, plan: WritePlan, options: Options,
+export async function write(client: Client, identity: { writes?: WriteSetting | undefined }, plan: WritePlan, options: Options,
   executeLocal?: (step: WriteStep, results: unknown[], confirmation: string) => Promise<unknown>) {
   if (readOnly()) throw new CliError('READ_ONLY', 'GITEA_AXI_READ_ONLY refuses writes');
   if (Boolean(options.preview) === Boolean(options.confirm)) usage('Choose exactly --preview or --confirm <confirmation>');
@@ -178,7 +191,7 @@ export async function write(client: Client, identity: { writes?: { allowWrites: 
   const hosted = process.env.GITEA_AXI_HOST_WRITE_OPERATIONS;
   for (const operation of operations) {
     if (!allowed.includes(operation) || (hosted !== undefined && !hosted.split(',').includes(operation)) ||
-        (identity.writes && (!identity.writes.allowWrites || !identity.writes.operations.includes(operation)))) {
+        !profileAllows(identity.writes, operation)) {
       throw new CliError('READ_ONLY', 'Write policy must explicitly allow ' + operation);
     }
   }
@@ -238,6 +251,7 @@ export async function write(client: Client, identity: { writes?: { allowWrites: 
     }
   }
   if (options.preview) {
+    previewHidesSecrets();
     const id = controlText(randomUUID());
     const receipt: Receipt = { binding, origin: client.origin, reads: plan.reads, states: plan.steps.map(() => 'pending'), operations, attempt, guardVersion: 2,
       ...(plan.steps.every(step => step.local) ? { localTarget: plan.target, localGuards: guards.map(path => path.slice(root.length + 1, -8)) } : {}) };
@@ -273,6 +287,7 @@ export async function write(client: Client, identity: { writes?: { allowWrites: 
   const results: unknown[] = [];
   const outcome = () => 'steps=' + receipt.states.join(',') + (receipt.createdPull ? '; created PR id=' + receipt.createdPull.id + ' number=' + receipt.createdPull.number : '') + (receipt.createdParent ? '; existing parent id=' + receipt.createdParent.id + (receipt.createdParent.number ? ' number=' + receipt.createdParent.number : '') : '') + '; reconcile with ' + command(id, options);
   for (const [index, step] of plan.steps.entries()) {
+    client.handedOff = false;
     try {
       let dispatched = step;
       if (step.assetParent !== undefined) {
@@ -329,6 +344,19 @@ export async function write(client: Client, identity: { writes?: { allowWrites: 
         throw error;
       }
       if (step.local && error instanceof CliError) throw new CliError(error.code, error.message + '; ' + outcome());
+      const refused = error instanceof CliError && (error.status === 401 || error.status === 403);
+      if (!step.local && (!client.handedOff || refused)) {
+        receipt.states[index] = client.handedOff ? 'refused' : 'not-sent';
+        await writePrivateFile(path, JSON.stringify(receipt));
+        await journalState(id, operations[index]!, attempt, index, receipt.states[index]!);
+        const reason = error instanceof CliError ? error.message : 'the request could not be prepared';
+        if (index === 0) {
+          await Promise.all(guards.map(path => rm(path)));
+          throw refused ? new CliError(error.code, 'Gitea refused the write, so nothing changed: ' + reason, 1, false, error.status) :
+            new CliError('WRITE_NOT_SENT', 'The write was not sent, so nothing changed: ' + reason);
+        }
+        throw new CliError('WRITE_INCOMPLETE', 'Earlier steps were applied and step ' + (index + 1) + ' was ' + receipt.states[index] + ' (' + reason + '). ' + outcome());
+      }
       throw new CliError('WRITE_OUTCOME_UNKNOWN', 'Write may have applied; ' + outcome());
     }
   }

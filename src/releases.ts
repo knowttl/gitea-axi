@@ -1,3 +1,4 @@
+import { boundedText } from './credentials.js';
 import { collect, object, read, resolveCommit } from './api.js';
 import type { Row } from './api.js';
 import { CliError } from './error.js';
@@ -34,7 +35,7 @@ export async function releaseRead(client: Client, operation: string, base: strin
   const release = object(await read(client, base + '/releases/' + selected.id));
   if (release.tag_name !== tag) throw new CliError('INVALID_RESPONSE', 'Release tag identity differs from the selected tag');
   const body = String(release.body ?? ''), limit = options.full ? 80_000 : 1500;
-  return { release: { ...release, body: body.slice(0, limit) }, chars: body.length, truncated: body.length > limit,
+  return { release: { ...release, body: boundedText(body, limit) }, chars: body.length, truncated: body.length > limit,
     ...(body.length > limit ? { help: 'Use gitea-axi release view ' + tag + ' --repo ' + base.split('/').slice(-2).join('/') + ' --full within the output ceiling' } : {}) };
 }
 

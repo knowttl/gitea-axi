@@ -3,9 +3,9 @@ import { isAbsolute } from 'node:path';
 import { commands } from './registry.js';
 import { CliError } from './error.js';
 import { readRepository } from './repository.js';
-import { configPath, credentials, hostedCall, profileList, registerSecret } from './credentials.js';
+import { configPath, credentials, hostedCall, secretsExplicitlyShown, profileAllows, profileList, registerInputSecrets, registerSecret, vendorSecretsUnset, vendorSecretsVisible } from './credentials.js';
 import { Client } from './transport.js';
-import { collect, object, rawPath, rawRead, read } from './api.js';
+import { collect, object, rawPath, rawRead, read, vendorSecretRoute, vendorSecretRouteHint } from './api.js';
 import { boundedList, issueFields, listIssues, listOptions, positive, prFields, repository, selectedFields, view, watchChecks } from './reads.js';
 import type { Options } from './reads.js';
 import { tasks, validateTasks } from './ci.js';
@@ -20,6 +20,11 @@ import { assetPath, attachToPlan, download, uploadPlan } from './attachments.js'
 import { isLocal, localWorkflow, validateLocal } from './local-workflows.js';
 import { capabilityOutput, commandGap } from './catalogue.js';
 import { diffOutput, maxOutputChars, render } from './output.js';
+
+const profileOptions = (options: Options) => ({
+  ...(typeof options.config === 'string' ? { config: options.config } : {}), ...(typeof options.profile === 'string' ? { profile: options.profile } : {}),
+  ...(typeof options.hostname === 'string' ? { hostname: options.hostname } : {}),
+});
 
 async function input(path: string) {
   if (path !== '-') return readPrivateFile(path, true, 1_000_000);
@@ -183,6 +188,7 @@ export async function main(args: string[]) {
       positive(options.timeout, 30, 3600); positive(options.interval, 5, 60);
     }
     let apiRoute: ReturnType<typeof rawPath> | undefined;
+    let vendorSecretCall: unknown;
     let method = 'GET';
     let payload: unknown;
     if (operation === 'api') {
@@ -190,7 +196,13 @@ export async function main(args: string[]) {
       method = positionals.length === 2 ? positionals[0]! : String(options.method ?? 'GET');
       if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw new CliError('USAGE', 'Use GET, POST, PUT, PATCH or DELETE', 2);
       if (positionals.length < 1 || positionals.length > 2) throw new CliError('USAGE', 'Use gitea-axi api [GET] <relative-path>', 2);
-      apiRoute = rawPath(positionals.at(-1)!, method);
+      try { apiRoute = rawPath(positionals.at(-1)!, method); }
+      catch (error) {
+        if (!(error instanceof CliError) || !vendorSecretRoute(positionals.at(-1)!, method)) throw error;
+        if (hostedCall() && !await secretsExplicitlyShown(profileOptions(options))) throw error;
+        apiRoute = rawPath(positionals.at(-1)!, method, true);
+        vendorSecretCall = error;
+      }
       const fields = parsed.tokens.filter(token => token.kind === 'option' && ['field', 'raw-field'].includes(token.name));
       if (fields.length) {
         if (options.input || method === 'GET') throw new CliError('USAGE', 'Request fields require a write method and cannot combine with --input', 2);
@@ -199,7 +211,7 @@ export async function main(args: string[]) {
           if (token.kind !== 'option') continue;
           const match = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(token.value ?? '');
           if (!match || ['__proto__', 'prototype', 'constructor'].includes(match[1]!) || Object.hasOwn(body, match[1]!)) throw new CliError('USAGE', 'Choose unique key=value request fields', 2);
-          if (apiRoute.sensitive || /secret|token|password|authorization|api.?key/i.test(match[1]!)) throw new CliError('CONFIG_INVALID', 'Secret fields require protected --input');
+          if (apiRoute.sensitive || /secret|token|password|authorization|api.?key/i.test(match[1]!) && match[1] !== 'must_change_password') throw new CliError('CONFIG_INVALID', 'Secret fields require protected --input');
           const value = match[2]!;
           body[match[1]!] = token.name === 'field' && /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)$/.test(value) ? JSON.parse(value) as unknown : value;
         }
@@ -217,6 +229,7 @@ export async function main(args: string[]) {
         registerSecret(body);
         if (Buffer.byteLength(body) > 1_000_000) throw new CliError('USAGE', 'Request exceeds 1000000 bytes', 2);
         try { payload = JSON.parse(body); } catch { throw new CliError('USAGE', 'Request must be valid JSON', 2); }
+        registerInputSecrets(payload);
         if (apiRoute.sensitive && payload !== null && typeof payload === 'object' && 'data' in payload && typeof payload.data === 'string') {
           registerSecret(payload.data);
         }
@@ -225,10 +238,11 @@ export async function main(args: string[]) {
     if (options.config && (typeof options.config !== 'string' || !isAbsolute(options.config))) throw new CliError('USAGE', '--config must be absolute', 2);
     if (operation === 'config path') { print({ path: configPath(options.config as string | undefined) }); return; }
     if (operation === 'profile list') { print(await profileList(options.config as string | undefined)); return; }
-    const identity = await credentials(typeof values.origin === 'string' ? values.origin : undefined, Boolean(values['allow-insecure-http']), {
-      ...(typeof options.config === 'string' ? { config: options.config } : {}), ...(typeof options.profile === 'string' ? { profile: options.profile } : {}),
-      ...(typeof options.hostname === 'string' ? { hostname: options.hostname } : {}),
-    });
+    const identity = await credentials(typeof values.origin === 'string' ? values.origin : undefined, Boolean(values['allow-insecure-http']), profileOptions(options));
+    if (vendorSecretCall && !vendorSecretsVisible()) throw vendorSecretsUnset() ? vendorSecretCall : new CliError('READ_ONLY', vendorSecretRouteHint);
+    if (apiRoute && 'operation' in apiRoute && !profileAllows(identity.writes, apiRoute.operation)) {
+      throw new CliError('READ_ONLY', 'The profile writes setting does not allow ' + apiRoute.operation);
+    }
     const client = new Client(identity.origin, identity.token, operation === 'pr checks' && options.watch ? positive(options.timeout, 30, 3600) * 1000 : 30_000);
     let output: unknown;
     if (operation === 'auth status') output = { profile: identity.profile ?? 'anonymous', origin: identity.origin, source: identity.source ?? 'anonymous', authenticated: Boolean(identity.token) };
@@ -244,6 +258,12 @@ export async function main(args: string[]) {
         try {
           output = { data: (await client.request(apiRoute.path, false, { method, payload, sensitive: apiRoute.sensitive, raw: true })).data };
         } catch (error) {
+          if (error instanceof CliError && (error.status === 401 || error.status === 403)) {
+            throw new CliError(error.code, 'Gitea refused the write, so nothing changed: ' + error.message, 1, false, error.status);
+          }
+          if (!client.handedOff) {
+            throw new CliError('WRITE_NOT_SENT', 'The write was not sent, so nothing changed: ' + (error instanceof CliError ? error.message : 'the request could not be prepared'));
+          }
           if (!(error instanceof CliError) || !['TRANSPORT_ERROR', 'RESPONSE_LIMIT', 'INVALID_RESPONSE'].includes(error.code)) throw error;
           const outcome = error.responseAccepted ? 'Gitea accepted the write but its response could not be returned' : 'The write may have applied';
           throw new CliError('WRITE_OUTCOME_UNKNOWN', `${outcome} (${error.code}). Inspect the result with reads before retrying.`);

@@ -1,3 +1,4 @@
+import { boundedText } from './credentials.js';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CliError } from './error.js';
@@ -55,7 +56,7 @@ const users = (value: unknown) => value == null ? [] : (value as unknown[]).map(
 const label = (value: unknown) => { const row = object(value); return { name: row.name, color: row.color, description: row.description ?? null }; };
 function preview(body: unknown, full: boolean) {
   const text = typeof body === 'string' ? body : '';
-  return full || text.length <= 1000 ? text : text.slice(0, 1000) + `... (truncated, ${text.length} chars total; use --full)`;
+  return full || text.length <= 1000 ? text : boundedText(text, 1000) + `... (truncated, ${text.length} chars total; use --full)`;
 }
 
 export function issue(row: Row, full = false): Row {
