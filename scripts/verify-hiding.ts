@@ -9,6 +9,7 @@ import { hide015, hide020 } from './former-hiding.ts';
 const root = fileURLToPath(new URL('../', import.meta.url));
 interface Credentials {
   registerSecret(value: string): void; registerInputSecrets(value: unknown): void; showVendorSecrets(shown: boolean | undefined): void;
+  boundedText(value: string, maximum: number): string;
 }
 const token = "tokEN9/zR+7mW2xB!'(Lp8vN3", input = "mW2xB!'(Lp8vN3qY5tU1", caller = ['-----BEGIN', 'caller-Input-77'];
 const load = async (part: string) => await import(pathToFileURL(join(root, 'dist', part + '.js')).href) as unknown;
@@ -93,6 +94,22 @@ process.env.GITEA_AXI_HOSTED = '1';
 credentials.showVendorSecrets(undefined);
 for (const text of ['a ' + token + token + ' b', '?token=&sig=x#y', 'https://u:p@host.example.test/a?x=1', 'x eyJa.b.c y', 'AccountKey=;AccountKey=v;z', 'plain text', '']) {
   assert.equal((JSON.parse(output.render({ text }, true)) as { text: string }).text, hide015(text, [token]), text);
+}
+// Every rule searches the original text, and a known secret is found also where it overlaps itself.
+credentials.registerSecret('abcabcabc');
+const whole = [
+  [`a eyJhbGciOiJIUzI1NiJ9.${url64(JSON.stringify({ key: token }))}.c2lnbmF0dXJl b`, 'a [REDACTED] b'],
+  ['a AccountKey=-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0\n-----END PRIVATE KEY----- b', 'a AccountKey=[REDACTED] b'],
+  ['x abcabcabcabc y', 'x [REDACTED] y'],
+] as const;
+for (const [hosted, setting] of [[true, undefined], [true, true], [true, false], [false, undefined]] as const) {
+  if (hosted) process.env.GITEA_AXI_HOSTED = '1'; else delete process.env.GITEA_AXI_HOSTED;
+  credentials.showVendorSecrets(setting);
+  for (const [text, expected] of whole) {
+    assert.equal((JSON.parse(output.render({ text }, true)) as { text: string }).text, expected, `hosted ${hosted}, showSecrets ${setting}`);
+  }
+  // Hiding a long part does not pull text from past the limit into view.
+  assert.equal(credentials.boundedText(`https://${'u'.repeat(150)}@host.example.test/PAST`, 140), 'https://[REDACTED]', `hosted ${hosted}, showSecrets ${setting}`);
 }
 // Known secrets, patterns and repeats of either stay linear in the text length.
 for (const unit of ['AccountKey=a;', '?sig=AccountKey=', 'eyJa.b.', 'eyJa.b.c ', '-eyJa', '-----BEGIN PRIVATE KEY-----', 'https://a@', 'ssh://a:', token, input + token]) {
