@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode } from '@toon-format/toon';
+import { coreChecks, scenarioModules } from './verification-routes.ts';
 import { assertSupportedRuntime } from './runtime-support.ts';
 import { offlineConsumerInstallArgs, sharedVerificationPackage } from './verification-package.ts';
 
@@ -26,37 +27,12 @@ interface Report extends Record<string, unknown> {
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
-if (args.length === 2 && args[0] === '--task' && ['S6.3', 'S6.4'].includes(args[1]!)) {
-  await import('./verify-discovery.ts');
-  process.exit(0);
-}
-if (args.length === 2 && args[0] === '--task' && ['S6.1', 'S6.2'].includes(args[1]!)) {
-  await import('./verify-local.ts');
-  process.exit(0);
-}
-if (args.length === 2 && args[0] === '--task' && ['S4.2', 'S4.3'].includes(args[1]!)) {
-  await import('./verify-transfers-values.ts');
-  process.exit(0);
-}
-if (args.length === 2 && args[0] === '--task' && ['S3.5', 'S4.1'].includes(args[1]!)) {
-  await import('./verify-repositories-releases.ts');
-  process.exit(0);
-}
-if (args.length === 2 && args[0] === '--task' && ['S3.3', 'S3.4'].includes(args[1]!)) {
-  await import('./verify-pulls.ts');
-  process.exit(0);
-}
-if (args.length === 2 && args[0] === '--task' && ['S5.1', 'S5.2'].includes(args[1]!)) {
-  await import('./verify-stage-five.ts');
-  process.exit(0);
-}
-if (args.length === 2 && args[0] === '--task' && ['S3.1', 'S3.2'].includes(args[1]!)) {
-  await import('./verify-writes.ts');
-  process.exit(0);
-}
-if (args.length === 2 && args[0] === '--task' && ['S2.1', 'S2.2', 'S2.3', 'S2.4'].includes(args[1]!)) {
-  await import('./verify-reads.ts');
-  process.exit(0);
+if (args.length === 2 && args[0] === '--task') {
+  for (const [name, tasks] of Object.entries(scenarioModules)) {
+    if (!tasks.includes(args[1]!)) continue;
+    await import('./' + name);
+    process.exit(0);
+  }
 }
 assert.deepEqual(args, ['--task', 'S1.1'], 'Select exactly --task S1.1; missing or empty scenario selection fails');
 const readJson = async <T = unknown>(path: string): Promise<T> => JSON.parse(await readFile(path, 'utf8')) as T;
@@ -113,10 +89,7 @@ try {
   await run(npm, ['run', 'typecheck']);
   await run(npm, ['run', 'lint']);
   if (!shared) await run(npm, ['run', 'build']);
-  await run(process.execPath, ['scripts/verify-credentials.ts']);
-  await run(process.execPath, ['scripts/verify-access.ts']);
-  await run(process.execPath, ['scripts/verify-hosted.ts']);
-  await run(process.execPath, ['scripts/verify-hiding.ts']);
+  for (const name of coreChecks) await run(process.execPath, ['scripts/' + name]);
   const prefix = shared?.prefix ?? join(scratch, 'prefix');
   const home = join(scratch, 'home');
   await mkdir(home);
