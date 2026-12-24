@@ -211,7 +211,7 @@ export async function main(args: string[]) {
           if (token.kind !== 'option') continue;
           const match = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(token.value ?? '');
           if (!match || ['__proto__', 'prototype', 'constructor'].includes(match[1]!) || Object.hasOwn(body, match[1]!)) throw new CliError('USAGE', 'Choose unique key=value request fields', 2);
-          if (apiRoute.sensitive || /secret|token|password|authorization|api.?key/i.test(match[1]!) && match[1] !== 'must_change_password') throw new CliError('CONFIG_INVALID', 'Secret fields require protected --input');
+          if (apiRoute.sensitive || /secret|token|password|authorization|api.?key/i.test(match[1]!) && (hostedCall() || match[1] !== 'must_change_password')) throw new CliError('CONFIG_INVALID', 'Secret fields require protected --input');
           const value = match[2]!;
           body[match[1]!] = token.name === 'field' && /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)$/.test(value) ? JSON.parse(value) as unknown : value;
         }

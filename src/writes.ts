@@ -14,7 +14,7 @@ import { verifyWorkflow } from './repo-workflows.js';
 import type { WorkflowVerification } from './repo-workflows.js';
 import { actionValues, verifyValue } from './action-values.js';
 import { verifyUploads } from './attachments.js';
-import { controlText, hostedCall, previewHidesSecrets, profileAllows } from './credentials.js';
+import { controlText, hostedCall, previewHidesSecrets, profileAllows, vendorSecretsUnset } from './credentials.js';
 import type { WriteSetting } from './credentials.js';
 import { writeOutput } from './output.js';
 
@@ -349,9 +349,12 @@ export async function write(client: Client, identity: { writes?: WriteSetting | 
         receipt.states[index] = client.handedOff ? 'refused' : 'not-sent';
         await writePrivateFile(path, JSON.stringify(receipt));
         await journalState(id, operations[index]!, attempt, index, receipt.states[index]!);
-        const reason = error instanceof CliError ? error.message : 'the request could not be prepared';
+        // A hosted run without the showSecrets setting printed no text from Gitea here before, so it names only the status or code.
+        const reason = !(error instanceof CliError) ? 'the request could not be prepared' :
+          !vendorSecretsUnset() ? error.message : error.status === undefined ? error.code : 'HTTP ' + error.status;
         if (index === 0) {
-          await Promise.all(guards.map(path => rm(path)));
+          // A hosted run keeps the attempt, as in 0.1, so a repeat of the same write stays refused.
+          if (!hostedCall()) await Promise.all(guards.map(path => rm(path)));
           throw refused ? new CliError(error.code, 'Gitea refused the write, so nothing changed: ' + reason, 1, false, error.status) :
             new CliError('WRITE_NOT_SENT', 'The write was not sent, so nothing changed: ' + reason);
         }

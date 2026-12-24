@@ -159,6 +159,7 @@ Raw reads accept `api [GET] <relative-path>`, including administrative routes, a
 Routes that mint or return the account's own access tokens are always refused.
 Routes that return or set another party's secret, such as hooks, runner registration tokens, push mirrors and creating or updating an OAuth2 application, open only with `showSecrets: true`.
 A hosted run refuses every credential route as earlier releases did, unless `showSecrets` is explicitly true, and then it opens only those secret routes.
+A hosted run also refuses every other administrative route and every text or binary download route, whatever `showSecrets` says, as releases before 0.2 did.
 Gitea decides whether the account may use an administrative route, and its HTTP 403 is returned as `PERMISSION_DENIED` with Gitea's message.
 Text and binary download routes, such as `raw`, `media`, `archive` and `.diff` or `.patch`, return `data`, `encoding` and `bytes`.
 `encoding` is `utf8` when the body is valid UTF-8 text, otherwise `base64`.
@@ -336,11 +337,12 @@ Gitea's permissions decide routes that set or delete a credential without return
 These are user passwords and other admin user changes, SSH keys added for another user, migrations, user Actions secrets and deleting an OAuth2 application.
 Send their secrets only in protected `--input`, never as `--field` values.
 The signing keys and the GPG verification token, which is challenge text, are reads.
-Hosted runs refuse all of these routes as earlier releases did.
+Hosted runs refuse all of these routes, and every administrative route except the secret routes below, as earlier releases did.
 Routes for the account's own access tokens stay refused.
 Routes that return or set another party's secret, which are hooks, runner registration tokens, push mirrors and creating or updating an OAuth2 application, are refused unless the profile sets `"showSecrets": true`, or `GITEA_AXI_SHOW_SECRETS=true` for an environment profile.
 OAuth2 application reads are open and hide the client secret unless `showSecrets` is on.
 API paths are normalized before any route rule, which merges repeated slashes and drops a trailing slash as Gitea does.
+A hosted run does not normalize them, so a path with a repeated or trailing slash is refused there.
 A secret that the caller sends in protected `--input` stays hidden when Gitea echoes it, also with `showSecrets` on.
 Unclassified routes, traversal, encoded route separators and secret query fields are also refused.
 For a JSON body, use repeatable `--field key=value` for typed numbers, booleans and null, or `--raw-field key=value` for strings.
@@ -367,6 +369,8 @@ A step that fails before it is handed to the network is recorded as `not-sent` i
 A definite HTTP 401 or 403 to a step is recorded as `refused` with Gitea's reason.
 When that happens on the first step, the error says that nothing changed and the attempt is released, so a new preview can follow.
 When an earlier step already changed something, the error is `WRITE_INCOMPLETE` with the step states and the reconciliation command.
+A hosted run keeps the attempt also after a refused first step, so the same write stays refused until its outcome is investigated.
+A hosted run with no `showSecrets` setting names only the HTTP status in these errors, never Gitea's reason.
 Dispatched local Git failures retain their specific error code and include reconciliation information; stack recovery follows the [metadata and recovery contract](docs/local-stack-contract.md).
 Reconciliation performs complete metadata reads for inspection and never repeats a mutation.
 If its display is summarized as described above, use targeted reads to inspect the exact identity and requested fields before authorizing another attempt.
@@ -405,6 +409,8 @@ Text that is cut, such as long bodies and refusal reasons, is redacted before it
 Credentials of 8 or more characters are also redacted as base64 or base64url text at any byte alignment.
 Redaction also masks credential fields such as `access_token`, `refresh_token`, `authorization`, `authorization_header` and `private_key`, secret query values, URL credentials, JWTs, private keys and account keys.
 Outside hosted runs a password in `ssh://` and `git://` URLs is hidden too.
+Every secret and pattern is found in the original text and overlapping matches are replaced as one, so hiding one part never uncovers another.
+A hosted run with no `showSecrets` setting also applies the rules of release 0.1.5 and hides what either set finds.
 These scans run in time proportional to the text length.
 Vendor secret fields named `token`, `password`, `secret` or `client_secret`, such as hook secrets, runner registration tokens and OAuth2 client secrets, are hidden as `[REDACTED]` by default.
 A hosted run without the setting hides `token`, `password` and `secret` only, as earlier releases did.
@@ -413,7 +419,7 @@ The profile field `"showSecrets": true`, or `GITEA_AXI_SHOW_SECRETS=true` for an
 It is never a command line flag.
 A write preview always hides them, because it holds the caller's own request and the current state.
 The stored token, the credential fields above, PEM private keys and JWTs stay hidden with `showSecrets` on.
-Hosted runs with no `showSecrets` setting keep vendor secrets hidden and print exactly what earlier releases printed, with no notice.
+Hosted runs with no `showSecrets` setting keep vendor secrets hidden and print no notice.
 A value that is exactly `[REDACTED]`, empty, or the caller's own input raises no notice. Any other value raises it, also a vendor mask such as `********`.
 Generated confirmation IDs and fixed confirmation/reconciliation instructions remain intact when they overlap a protected value; payloads and upstream response text remain subject to redaction.
 The complete environment profile uses `GITEA_AXI_ORIGIN`, `GITEA_AXI_TOKEN_ORIGIN` and a JSON SecretRef in `GITEA_AXI_TOKEN`.

@@ -44,6 +44,8 @@ export const hostedCall = () => process.env.GITEA_AXI_HOSTED === '1' || process.
   process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined || process.env.GITEA_AXI_HOST_WRITE_OPERATIONS !== undefined;
 const secrets = new Set<string>();
 let forms: string[] = [];
+// The forms 0.1 looked for, in its order. New forms stay out, because hiding one earlier can keep a 0.1 pattern from matching.
+const formerForms = new Set<string>();
 let anyForm: RegExp | undefined;
 let formPasses = 0;
 export const replacementPasses = () => formPasses;
@@ -53,12 +55,13 @@ const urlForms = (value: string) => {
   const encoded = encodeURIComponent(value);
   return [encoded, encoded.replace(/[!'()*]/g, character => '%' + character.charCodeAt(0).toString(16).toUpperCase())];
 };
-export function registerSecret(value: string) {
+export function registerSecret(value: string, former = true) {
   if (!value) return;
   secrets.add(value);
   const json = JSON.stringify(value).slice(1, -1);
-  const added = [value, json, value.replaceAll('/', '\\/'), json.replaceAll('/', '\\/')];
-  try { added.push(...urlForms(value)); } catch { /* A lone surrogate has no URL form. */ }
+  const added = [value, json, value.replaceAll('/', '\\/'), json.replaceAll('/', '\\/')], plain = [value, json];
+  try { added.push(...urlForms(value)); plain.push(encodeURIComponent(value)); } catch { /* A lone surrogate has no URL form. */ }
+  if (former) for (const form of plain) formerForms.add(form);
   if (value.length >= minimumScannedSecretLength) added.push(...base64Cores(Buffer.from(value)));
   forms = [...new Set([...forms, ...added.filter(Boolean)])].sort((a, b) => b.length - a.length);
   anyForm = new RegExp(forms.map(formSource).join('|'));
@@ -71,12 +74,12 @@ export function profileAllows(writes: WriteSetting | undefined, operation: strin
   return !writes || (writes.allowWrites && (writes.operations === undefined ? !hostedCall() : writes.operations.includes(operation)));
 }
 
-// The caller's own secret input stays hidden when Gitea echoes it, whatever the switch says.
+// The caller's own secret input stays hidden when Gitea echoes it, whatever the switch says. 0.1 did not look for it.
 export function registerInputSecrets(value: unknown): void {
   if (Array.isArray(value)) value.forEach(registerInputSecrets);
   else if (value && typeof value === 'object') {
     for (const [key, item] of Object.entries(value)) {
-      if (typeof item === 'string' && /secret|token|password|authorization|api.?key/i.test(key)) registerSecret(item);
+      if (typeof item === 'string' && /secret|token|password|authorization|api.?key/i.test(key)) registerSecret(item, false);
       else registerInputSecrets(item);
     }
   }
@@ -159,15 +162,39 @@ function indexOfForm(text: string, form: Form, from: number): number {
   return -1;
 }
 
-function replaceForm(text: string, form: string, replacement: string): string {
-  if (!form.includes('%')) return text.split(form).join(replacement);
-  const wanted = compileForm(form);
-  let result = '', from = 0;
-  for (let at = indexOfForm(text, wanted, 0); at !== -1; at = indexOfForm(text, wanted, from)) {
-    result += text.slice(from, at) + replacement;
-    from = at + form.length;
+type Add = (start: number, end: number) => void;
+type Rule = (text: string, add: Add) => void;
+
+// Reports every place of one form. With step 1 also where it overlaps itself.
+function findForm(text: string, form: string, add: Add, step = form.length, exact = false): void {
+  const wanted = !exact && form.includes('%') ? compileForm(form) : undefined;
+  const next = (from: number) => wanted ? indexOfForm(text, wanted, from) : text.indexOf(form, from);
+  for (let at = next(0); at !== -1; at = next(at + step)) add(at, at + form.length);
+}
+
+// Replaces each range once. Ranges that overlap become one, and only the first `maximum` characters of the text are used.
+function replaceRanges(text: string, ranges: [number, number][], replace: (length: number) => string, maximum = text.length): string {
+  let result = '', last = 0, from = -1, to = -1;
+  const flush = () => { if (from !== -1) { result += text.slice(last, from) + replace(to - from); last = to; } };
+  for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+    if (start >= maximum) break;
+    if (from !== -1 && (start < to || start === from || start === end && start === to)) { to = Math.max(to, end); continue; }
+    flush();
+    [from, to] = [start, end];
   }
-  return result + text.slice(from);
+  flush();
+  return result + text.slice(last, Math.max(last, maximum));
+}
+
+// Runs rules in turn. Each one sees what the earlier ones hid as blanks of the same length, so every place it finds is a
+// place in the original text. No rule matches a blank as a letter, space or delimiter, as none did for [REDACTED].
+const blank = '\uE000';
+function findInOrder(text: string, rules: Rule[], add: Add): void {
+  for (const rule of rules) {
+    const hits: [number, number][] = [];
+    rule(text, (start, end) => { hits.push([start, end]); add(start, end); });
+    if (hits.length) text = replaceRanges(text, hits, length => blank.repeat(length));
+  }
 }
 
 function utf16be(form: string) {
@@ -193,7 +220,7 @@ const vendorSecretKey = /^(?:token|password|secret|client_secret)$/i;
 const unsetVendorSecretKey = /^(?:token|password|secret)$/i;
 
 // Each scan moves forward only, so redaction stays linear on hostile text.
-export function redactPrivateKeys(text: string, replace: (match: string) => string = () => '[REDACTED]'): string {
+export function redactPrivateKeys(text: string, replace: (match: string, at: number) => string = () => '[REDACTED]'): string {
   const begin = '-----BEGIN ', label = /[^-]*PRIVATE KEY-----/y, end = /-----END [^-]*PRIVATE KEY-----/g;
   let result = '', last = 0;
   for (let start = text.indexOf(begin); start >= 0; start = text.indexOf(begin, Math.max(last, start + 1))) {
@@ -202,30 +229,59 @@ export function redactPrivateKeys(text: string, replace: (match: string) => stri
     end.lastIndex = label.lastIndex;
     const close = end.exec(text);
     if (!close) break;
-    result += text.slice(last, start) + replace(text.slice(start, end.lastIndex));
+    result += text.slice(last, start) + replace(text.slice(start, end.lastIndex), start);
     last = end.lastIndex;
   }
   return result + text.slice(last);
 }
 
-export function redactJwts(text: string, replace: (match: string) => string = () => '[REDACTED]'): string {
-  return text.replace(/\beyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)?\b/g, (run, rest?: string) => rest === undefined ? run : replace(run));
+export function redactJwts(text: string, replace: (match: string, at: number) => string = () => '[REDACTED]'): string {
+  return text.replace(/\beyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)?\b/g, (run, rest: string | undefined, at: number) => rest === undefined ? run : replace(run, at));
 }
 
-function redactText(value: string): string {
+// Hides what a pattern matches after its first group.
+const after = (pattern: RegExp): Rule => (text, add) => {
+  for (const { 0: match, 1: prefix, index } of text.matchAll(pattern)) add(index + prefix!.length, index + match.length);
+};
+const whole = (find: typeof redactJwts): Rule => (text, add) => { find(text, (match, at) => { add(at, at + match.length); return match; }); };
+const parameterRule = after(/([?&](?:token|access_token|api_key|sig)=)[^&#\s]*/gi), userinfoRule = after(/(https?:\/\/)[^/\s@]+(?=@)/gi),
+  accountKeyRule = after(/(AccountKey=)[^;\s]+/gi), jwtRule = whole(redactJwts), privateKeyRule = whole(redactPrivateKeys);
+const sshRule = after(/\b((?:ssh|git(?:\+ssh)?):\/\/)[^/\s@:]*:[^/\s@]*(?=@)/gi);
+// The patterns of 0.1 in its order. A hosted run keeps hiding at least what they hid, so they do not change.
+const formerPatterns = [parameterRule, userinfoRule, jwtRule, privateKeyRule, accountKeyRule];
+
+// Everything is found in the original text and replaced once, so hiding one part never uncovers another.
+// The rules also run in turn, because a known secret next to a JWT can keep the pattern from matching. A hosted run
+// without the setting adds the 0.1 rules, with the forms 0.1 knew.
+function redactText(value: string, maximum = value.length): string {
   // Callers register only generated control text, never payloads or upstream response text.
   const preserved = [...controls].filter(text => value.includes(text)).sort((a, b) => b.length - a.length);
-  if (preserved.length) return value.split(new RegExp('(' + preserved.map(text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')')).map(part => controls.has(part) ? part : redactText(part)).join('');
-  let output = value;
-  if (anyForm?.test(value)) {
-    formPasses++;
-    for (const form of forms) output = replaceForm(output, form, '[REDACTED]');
+  const ranges: [number, number][] = [];
+  let offset = 0;
+  const add: Add = (start, end) => { ranges.push([offset + start, offset + end]); };
+  const parts = preserved.length ? value.split(new RegExp('(' + preserved.map(text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')')) : [value];
+  for (const part of parts) {
+    if (!controls.has(part)) findSecrets(part, add);
+    offset += part.length;
   }
-  output = output.replace(/([?&](?:token|access_token|api_key|sig)=)[^&#\s]*/gi, '$1[REDACTED]')
-    .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[REDACTED]@')
-    .replace(/\b((?:ssh|git(?:\+ssh)?):\/\/)[^/\s@:]*:[^/\s@]*@/gi, (match, scheme: string) => hostedCall() ? match : scheme + '[REDACTED]@')
-    .replace(/(AccountKey=)[^;\s]+/gi, '$1[REDACTED]');
-  return redactPrivateKeys(redactJwts(output));
+  return replaceRanges(value, ranges, () => '[REDACTED]', maximum);
+}
+
+function findSecrets(text: string, report: Add): void {
+  const patterns = [parameterRule, userinfoRule, ...(hostedCall() ? [] : [sshRule]), accountKeyRule, jwtRule, privateKeyRule];
+  const known = anyForm?.test(text) ?? false;
+  let found = false;
+  const add: Add = (start, end) => { found = true; report(start, end); };
+  if (known) {
+    formPasses++;
+    for (const form of forms) findForm(text, form, add, 1);
+  }
+  for (const rule of patterns) rule(text, add);
+  // Rules in turn find something only where one of them matches the original text.
+  if (!found) return;
+  const finders = (list: Iterable<string>, exact = false): Rule[] => known ? [...list].map(form => (rest, hit) => findForm(rest, form, hit, form.length, exact)) : [];
+  findInOrder(text, [...finders(forms), ...patterns], add);
+  if (vendorSecretsUnset()) findInOrder(text, [...finders(formerForms, true), ...formerPatterns], add);
 }
 
 // Every cut of output text goes through here: at most maximum characters, never inside a [REDACTED] mark.
@@ -234,8 +290,8 @@ export function cutHidden(hidden: string, maximum: number): string {
   const mark = hidden.lastIndexOf('[REDACTED]', maximum - 1);
   return hidden.slice(0, mark !== -1 && mark + '[REDACTED]'.length > maximum ? mark : maximum);
 }
-// Hides first, then cuts.
-export const boundedText = (value: string, maximum: number) => cutHidden(redactText(value), maximum);
+// Hides first, then cuts, and never shows text past the first maximum characters of the original.
+export const boundedText = (value: string, maximum: number) => cutHidden(redactText(value, maximum), maximum);
 
 function redactValue(value: unknown, hide: boolean): unknown {
   if (Array.isArray(value)) return value.map(item => redactValue(item, hide));

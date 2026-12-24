@@ -115,6 +115,8 @@ try {
   if (!shared) await run(npm, ['run', 'build']);
   await run(process.execPath, ['scripts/verify-credentials.ts']);
   await run(process.execPath, ['scripts/verify-access.ts']);
+  await run(process.execPath, ['scripts/verify-hosted.ts']);
+  await run(process.execPath, ['scripts/verify-hiding.ts']);
   const prefix = shared?.prefix ?? join(scratch, 'prefix');
   const home = join(scratch, 'home');
   await mkdir(home);
