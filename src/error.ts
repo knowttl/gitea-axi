@@ -4,6 +4,7 @@ export class CliError extends Error {
     message: string,
     readonly exitCode = 1,
     readonly responseAccepted = false,
+    readonly status?: number,
   ) {
     super(message);
   }

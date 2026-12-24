@@ -1,5 +1,6 @@
 import { limits } from './registry.js';
 import { CliError } from './error.js';
+import { boundedText, vendorSecretsUnset } from './credentials.js';
 import { canonicalPath } from './api.js';
 import { transferBytes } from './attachments.js';
 
@@ -21,18 +22,22 @@ function httpError(response: Response, path?: string, body = ''): CliError {
   if (body && response.headers.get('content-type')?.includes('application/json')) {
     try {
       const error: unknown = JSON.parse(body);
-      if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') reason = ': ' + error.message.slice(0, 1000);
+      if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') reason = ': ' + boundedText(error.message, 1000);
     } catch { reason = ''; }
+  } else if (body.trim() && [401, 403].includes(response.status) && !vendorSecretsUnset()) {
+    reason = ': ' + boundedText(body.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim(), 1000);
   }
   const subject = path?.split('?')[0] ?? 'Protected secret operation';
   const retry = path ? response.headers.get('retry-after') : null;
   const code = response.status === 401 ? 'AUTH_REQUIRED' : response.status === 403 ? 'PERMISSION_DENIED' :
     response.status === 404 ? 'NOT_FOUND_OR_HIDDEN' : response.status === 429 ? 'RATE_LIMITED' : 'HTTP_ERROR';
-  return new CliError(code, `${subject} returned HTTP ${response.status}${reason}${retry ? '; retry-after ' + retry : ''}`);
+  return new CliError(code, `${subject} returned HTTP ${response.status}${reason}${retry ? '; retry-after ' + retry : ''}`, 1, false, response.status);
 }
 
 export class Client {
   readonly deadline: number;
+  // The one recorded fact that decides whether a failed write may have reached Gitea.
+  handedOff = false;
   constructor(readonly origin: string, readonly token?: string, timeoutMs: number = limits.timeoutMs) {
     this.deadline = Date.now() + timeoutMs;
   }
@@ -45,9 +50,11 @@ export class Client {
     const form = mutation?.upload ? new FormData() : undefined;
     const timeout = AbortSignal.timeout(Math.max(1, Math.min(limits.timeoutMs, this.deadline - Date.now())));
     if (form && mutation?.upload) form.set('attachment', new Blob([Buffer.from(mutation.upload.base64, 'base64')], { type: mutation.upload.type }), mutation.upload.name);
+    const requestBody = form ?? (mutation?.payload === undefined ? undefined : JSON.stringify(mutation.payload));
+    if (mutation) this.handedOff = true;
     response = await fetch(url, {
       method: mutation?.method ?? 'GET',
-      ...(form ? { body: form } : mutation?.payload === undefined ? {} : { body: JSON.stringify(mutation.payload) }),
+      ...(requestBody === undefined ? {} : { body: requestBody }),
       headers: { accept: text === 'bytes' ? '*/*' : text ? 'text/plain' : 'application/json', ...(mutation && !form ? { 'content-type': 'application/json' } : {}), ...(this.token ? { authorization: 'token ' + this.token } : {}) },
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -55,7 +62,8 @@ export class Client {
     if (mutation?.sensitive) {
       await response.body?.cancel();
       if (!response.ok) throw mutation.raw ? httpError(response) :
-        new CliError('HTTP_ERROR', 'Protected secret operation returned HTTP ' + response.status);
+        new CliError(response.status === 401 ? 'AUTH_REQUIRED' : response.status === 403 ? 'PERMISSION_DENIED' : 'HTTP_ERROR',
+          'Protected secret operation returned HTTP ' + response.status, 1, false, response.status);
       return { data: null, headers: response.headers };
     }
     const chunks: Uint8Array[] = [];

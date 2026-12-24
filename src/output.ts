@@ -1,10 +1,11 @@
 import { encode } from '@toon-format/toon';
-import { redact } from './credentials.js';
+import { cutHidden, redact, secretHint, vendorSecretNotice } from './credentials.js';
 import type { Row } from './api.js';
 
 export const maxOutputChars = 100_000;
 export function render(value: unknown, json = false): string {
-  const safe = redact(value);
+  let safe = redact(value);
+  if (vendorSecretNotice() && safe && typeof safe === 'object' && !Array.isArray(safe)) safe = { ...safe, secrets: { hidden: true, help: secretHint } };
   return json ? JSON.stringify(safe) : encode(safe);
 }
 // Reserve the newline added by console.log.
@@ -43,9 +44,12 @@ export function writeOutput(value: Row, json = false): Row {
 }
 
 export function diffOutput(text: string, full: boolean, json = false) {
-  const candidate = (length: number) => ({ diff: text.slice(0, length), chars: text.length, truncated: text.length > length,
-    ...(text.length > length ? { help: full ? 'Diff is bounded to the rendered output ceiling' : 'Use --full for a larger bounded diff' } : {}) });
-  let low = 0, high = Math.min(text.length, full ? maxOutputChars : 10_000);
+  // Redact before cutting, so a cut never leaves part of a secret or of its marker.
+  const safe = String(redact(text));
+  const end = (length: number) => cutHidden(safe, length).length;
+  const candidate = (length: number) => ({ diff: safe.slice(0, end(length)), chars: text.length, truncated: safe.length > end(length),
+    ...(safe.length > end(length) ? { help: full ? 'Diff is bounded to the rendered output ceiling' : 'Use --full for a larger bounded diff' } : {}) });
+  let low = 0, high = Math.min(safe.length, full ? maxOutputChars : 10_000);
   if (fits(candidate(high), json)) return candidate(high);
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);

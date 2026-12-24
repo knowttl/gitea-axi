@@ -11,7 +11,8 @@ interface Profile {
   tokenOrigin: string;
   token: { env: string } | { file: string };
   allowInsecureHttp?: boolean;
-  writes?: { allowWrites: boolean; operations: string[] };
+  writes?: WriteSetting;
+  showSecrets?: boolean;
 }
 const schema = JSON.parse(readFileSync(new URL('../axi-credential.schema.json', import.meta.url), 'utf8'));
 const validate = new Ajv({ strict: false, allErrors: true }).compile<Profile>(schema);
@@ -39,24 +40,134 @@ function validateProfile(profile: unknown): asserts profile is Profile {
   throw new CliError('CONFIG_INVALID', 'Invalid profile field: ' + (field || 'profile') + '; ' + correction);
 }
 // Hosted runners set any of these, and local effects (workspaces, agent configuration) are standalone only.
-export const hostedCall = () => process.env.GITEA_AXI_PROFILE === 'artium' || process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined ||
-  process.env.GITEA_AXI_HOST_WRITE_OPERATIONS !== undefined;
-const secrets: string[] = [];
-export function registerSecret(value: string) { if (value) secrets.push(value); }
+export const hostedCall = () => process.env.GITEA_AXI_HOSTED === '1' || process.env.GITEA_AXI_PROFILE === 'artium' ||
+  process.env.GITEA_AXI_CREDENTIAL_REVISION !== undefined || process.env.GITEA_AXI_HOST_WRITE_OPERATIONS !== undefined;
+const secrets = new Set<string>();
+let forms: string[] = [];
+let anyForm: RegExp | undefined;
+let formPasses = 0;
+export const replacementPasses = () => formPasses;
+export const minimumScannedSecretLength = 8;
+// encodeURIComponent leaves ! ' ( ) * alone, and RFC 3986 strict encoders escape them too.
+const urlForms = (value: string) => {
+  const encoded = encodeURIComponent(value);
+  return [encoded, encoded.replace(/[!'()*]/g, character => '%' + character.charCodeAt(0).toString(16).toUpperCase())];
+};
+export function registerSecret(value: string) {
+  if (!value) return;
+  secrets.add(value);
+  const json = JSON.stringify(value).slice(1, -1);
+  const added = [value, json, value.replaceAll('/', '\\/'), json.replaceAll('/', '\\/')];
+  try { added.push(...urlForms(value)); } catch { /* A lone surrogate has no URL form. */ }
+  if (value.length >= minimumScannedSecretLength) added.push(...base64Cores(Buffer.from(value)));
+  forms = [...new Set([...forms, ...added.filter(Boolean)])].sort((a, b) => b.length - a.length);
+  anyForm = new RegExp(forms.map(formSource).join('|'));
+}
+
+export type WriteSetting = { allowWrites: boolean; operations?: string[] };
+// Absent allows every write, allowWrites: false refuses every write, and a list allows only its exact operations.
+export function profileAllows(writes: WriteSetting | undefined, operation: string): boolean {
+  // A hosted run keeps a partial setting closed, so only a missing setting or an exact list lets a hosted write through.
+  return !writes || (writes.allowWrites && (writes.operations === undefined ? !hostedCall() : writes.operations.includes(operation)));
+}
+
+// The caller's own secret input stays hidden when Gitea echoes it, whatever the switch says.
+export function registerInputSecrets(value: unknown): void {
+  if (Array.isArray(value)) value.forEach(registerInputSecrets);
+  else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      if (typeof item === 'string' && /secret|token|password|authorization|api.?key/i.test(key)) registerSecret(item);
+      else registerInputSecrets(item);
+    }
+  }
+}
+
+export const secretHint = 'Set showSecrets: true in the profile, or GITEA_AXI_SHOW_SECRETS=true for an environment profile, to show vendor secrets.';
+let vendorSecretsShown = false;
+let vendorSecretsSet = false;
+let hiddenVendorSecret = false;
+// One command runs per process, so the selected profile decides for the whole output.
+export function showVendorSecrets(shown: boolean | undefined) { vendorSecretsShown = shown === true; vendorSecretsSet = shown !== undefined; }
+// A hosted run without the setting prints exactly what earlier releases printed.
+export const vendorSecretsUnset = () => !vendorSecretsSet && hostedCall();
+let previewing = false;
+// A write preview holds the caller's own request and current state, so it hides secrets with the switch on too.
+export function previewHidesSecrets() { previewing = true; }
+export const vendorSecretsVisible = () => vendorSecretsShown;
 const controls = new Set<string>();
 export function controlText(value: string) {
   controls.add(value);
   return value;
 }
 
-export const minimumScannedSecretLength = 8;
-
 function base64Cores(form: Buffer): string[] {
   return [0, 1, 2].flatMap(offset => {
     const encoded = Buffer.concat([Buffer.alloc(offset), form]).toString('base64');
     const core = encoded.slice(Math.ceil(offset * 8 / 6), Math.floor((offset + form.length) * 8 / 6));
-    return [core, core.replaceAll('+', '-').replaceAll('/', '_')];
+    return [core, core.replaceAll('+', '-').replaceAll('/', '_'), encodeURIComponent(core), core.replaceAll('/', '\\/')];
   });
+}
+
+// A form's percent escapes match with their hex digits in any case and every other character exactly.
+// The search starts at the longest part without such digits, so the text is never rewritten to match.
+type Form = { text: string; anyCase: Set<number>; anchor: string; offset: number };
+const compiled = new Map<string, Form>();
+function anyCasePositions(text: string) {
+  const anyCase = new Set<number>();
+  for (const { index } of text.matchAll(/%[0-9a-f]{2}/gi)) {
+    for (const at of [index + 1, index + 2]) if (/[a-f]/i.test(text[at]!)) anyCase.add(at);
+  }
+  return anyCase;
+}
+
+// One pattern finds every registered form, so a string without one skips the per-form replacement.
+// It looks only at the start of each form, so a long registered input keeps the pattern small.
+const searchedFormPrefix = 64;
+function formSource(text: string) {
+  const anyCase = anyCasePositions(text);
+  return text.slice(0, searchedFormPrefix).split('').map((character, index) => anyCase.has(index) ? '[' + character.toLowerCase() + character.toUpperCase() + ']' : character.replace(/[.*+?^${}()|[\]\\/-]/, '\\$&')).join('');
+}
+
+function compileForm(text: string): Form {
+  const known = compiled.get(text);
+  if (known) return known;
+  const anyCase = anyCasePositions(text);
+  let offset = 0, length = 0;
+  for (let start = 0, at = 0; at <= text.length; at++) {
+    if (at < text.length && !anyCase.has(at)) continue;
+    if (at - start > length) { offset = start; length = at - start; }
+    start = at + 1;
+  }
+  const form = { text, anyCase, anchor: text.slice(offset, offset + length), offset };
+  compiled.set(text, form);
+  return form;
+}
+
+function formAt(text: string, at: number, form: Form): boolean {
+  if (at < 0 || at + form.text.length > text.length) return false;
+  for (let index = 0; index < form.text.length; index++) {
+    const found = text[at + index]!, wanted = form.text[index]!;
+    if (found !== wanted && !(form.anyCase.has(index) && found.toLowerCase() === wanted.toLowerCase())) return false;
+  }
+  return true;
+}
+
+function indexOfForm(text: string, form: Form, from: number): number {
+  for (let at = text.indexOf(form.anchor, from + form.offset); at !== -1; at = text.indexOf(form.anchor, at + 1)) {
+    if (formAt(text, at - form.offset, form)) return at - form.offset;
+  }
+  return -1;
+}
+
+function replaceForm(text: string, form: string, replacement: string): string {
+  if (!form.includes('%')) return text.split(form).join(replacement);
+  const wanted = compileForm(form);
+  let result = '', from = 0;
+  for (let at = indexOfForm(text, wanted, 0); at !== -1; at = indexOfForm(text, wanted, from)) {
+    result += text.slice(from, at) + replacement;
+    from = at + form.length;
+  }
+  return result + text.slice(from);
 }
 
 function utf16be(form: string) {
@@ -68,34 +179,84 @@ function utf16be(form: string) {
 export function bytesContainSecret(bytes: Buffer): boolean {
   const text = bytes.toString('latin1');
   const lower = text.toLowerCase();
-  return secrets.filter(secret => secret.length >= minimumScannedSecretLength).some(secret =>
-    [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)].some(form => {
+  return [...secrets].filter(secret => secret.length >= minimumScannedSecretLength).some(secret =>
+    [secret, JSON.stringify(secret).slice(1, -1), secret.replaceAll('/', '\\/'), JSON.stringify(secret).slice(1, -1).replaceAll('/', '\\/'), ...urlForms(secret)].some(form => {
       const utf8 = Buffer.from(form);
-      return [utf8, Buffer.from(form, 'utf16le'), utf16be(form)].some(encoded => bytes.includes(encoded))
+      return [utf8, Buffer.from(form, 'utf16le'), utf16be(form)].some(encoded => bytes.includes(encoded)) || indexOfForm(text, compileForm(form), 0) !== -1
         || lower.includes(utf8.toString('hex')) || base64Cores(utf8).some(core => text.includes(core));
     }));
 }
 
-export function redact(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redact);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
-    /^(?:token|access_token|refresh_token|password|secret|authorization|private_key)$/i.test(key) ? '[REDACTED]' : redact(item)]));
-  if (typeof value !== 'string') return value;
+const credentialKey = /^(?:access_token|refresh_token|authorization|authorization_header|private_key)$/i;
+const vendorSecretKey = /^(?:token|password|secret|client_secret)$/i;
+// A hosted run without the setting hides exactly the names earlier releases hid.
+const unsetVendorSecretKey = /^(?:token|password|secret)$/i;
+
+// Each scan moves forward only, so redaction stays linear on hostile text.
+export function redactPrivateKeys(text: string, replace: (match: string) => string = () => '[REDACTED]'): string {
+  const begin = '-----BEGIN ', label = /[^-]*PRIVATE KEY-----/y, end = /-----END [^-]*PRIVATE KEY-----/g;
+  let result = '', last = 0;
+  for (let start = text.indexOf(begin); start >= 0; start = text.indexOf(begin, Math.max(last, start + 1))) {
+    label.lastIndex = start + begin.length;
+    if (!label.test(text)) continue;
+    end.lastIndex = label.lastIndex;
+    const close = end.exec(text);
+    if (!close) break;
+    result += text.slice(last, start) + replace(text.slice(start, end.lastIndex));
+    last = end.lastIndex;
+  }
+  return result + text.slice(last);
+}
+
+export function redactJwts(text: string, replace: (match: string) => string = () => '[REDACTED]'): string {
+  return text.replace(/\beyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)?\b/g, (run, rest?: string) => rest === undefined ? run : replace(run));
+}
+
+function redactText(value: string): string {
   // Callers register only generated control text, never payloads or upstream response text.
   const preserved = [...controls].filter(text => value.includes(text)).sort((a, b) => b.length - a.length);
-  if (preserved.length) return value.split(new RegExp('(' + preserved.map(text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')')).map(part => controls.has(part) ? part : redact(part)).join('');
+  if (preserved.length) return value.split(new RegExp('(' + preserved.map(text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')')).map(part => controls.has(part) ? part : redactText(part)).join('');
   let output = value;
-  for (const secret of secrets) {
-    for (const form of [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)]) {
-      output = output.replaceAll(form, '[REDACTED]');
-    }
+  if (anyForm?.test(value)) {
+    formPasses++;
+    for (const form of forms) output = replaceForm(output, form, '[REDACTED]');
   }
-  return output.replace(/([?&](?:token|access_token|api_key|sig)=)[^&#\s]*/gi, '$1[REDACTED]')
+  output = output.replace(/([?&](?:token|access_token|api_key|sig)=)[^&#\s]*/gi, '$1[REDACTED]')
     .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[REDACTED]@')
-    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[REDACTED]')
-    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[REDACTED]')
+    .replace(/\b((?:ssh|git(?:\+ssh)?):\/\/)[^/\s@:]*:[^/\s@]*@/gi, (match, scheme: string) => hostedCall() ? match : scheme + '[REDACTED]@')
     .replace(/(AccountKey=)[^;\s]+/gi, '$1[REDACTED]');
+  return redactPrivateKeys(redactJwts(output));
 }
+
+// Every cut of output text goes through here: at most maximum characters, never inside a [REDACTED] mark.
+export function cutHidden(hidden: string, maximum: number): string {
+  if (hidden.length <= maximum) return hidden;
+  const mark = hidden.lastIndexOf('[REDACTED]', maximum - 1);
+  return hidden.slice(0, mark !== -1 && mark + '[REDACTED]'.length > maximum ? mark : maximum);
+}
+// Hides first, then cuts.
+export const boundedText = (value: string, maximum: number) => cutHidden(redactText(value), maximum);
+
+function redactValue(value: unknown, hide: boolean): unknown {
+  if (Array.isArray(value)) return value.map(item => redactValue(item, hide));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    if (credentialKey.test(key)) return [key, '[REDACTED]'];
+    if ((vendorSecretsUnset() ? unsetVendorSecretKey : vendorSecretKey).test(key) && hide) {
+      if (item !== null && item !== undefined && item !== '' && item !== '[REDACTED]' && !(typeof item === 'string' && secrets.has(item))) hiddenVendorSecret = true;
+      return [key, '[REDACTED]'];
+    }
+    return [key, redactValue(item, hide)];
+  }));
+  return typeof value === 'string' ? redactText(value) : value;
+}
+
+// The stored token and registered input stay redacted by value, also when vendor secrets are shown.
+export function redact(value: unknown): unknown {
+  hiddenVendorSecret = false;
+  return redactValue(value, previewing || !vendorSecretsShown);
+}
+
+export const vendorSecretNotice = () => hiddenVendorSecret && !previewing && !vendorSecretsUnset();
 
 export function configPath(explicit?: string): string {
   const base = process.platform === 'win32' ? process.env.APPDATA : process.env.XDG_CONFIG_HOME;
@@ -134,7 +295,18 @@ export function canonicalOrigin(value: string): string {
   }
 }
 
-export async function credentials(override: string | undefined, allowHttp: boolean, options: { config?: string; profile?: string; hostname?: string } = {}): Promise<{ origin: string; token?: string; profile?: string; source?: string; revision?: string; writes?: Profile['writes'] }> {
+type ProfileOptions = { config?: string; profile?: string; hostname?: string };
+type Selection = { anonymous: string } | { profile: Profile; profileName: string; revision: string; hostname?: string; matchesHost: (origin: string) => boolean };
+
+// Reads no token, so a hosted run can decide early whether the switch is explicitly on.
+export async function secretsExplicitlyShown(options: ProfileOptions): Promise<boolean> {
+  try {
+    const selected = await selection(undefined, false, options);
+    return 'profile' in selected && selected.profile.showSecrets === true;
+  } catch { return false; }
+}
+
+async function selection(override: string | undefined, allowHttp: boolean, options: ProfileOptions): Promise<Selection> {
   const path = configPath(options.config);
   const selected = options.profile ?? process.env.GITEA_AXI_PROFILE;
   const hostname = options.hostname ?? (selected === 'artium' ? undefined : process.env.GH_HOST);
@@ -159,8 +331,10 @@ export async function credentials(override: string | undefined, allowHttp: boole
     try { token = JSON.parse(process.env.GITEA_AXI_TOKEN ?? 'null'); } catch { /* Schema reports only the field name. */ }
     const http = process.env.GITEA_AXI_ALLOW_INSECURE_HTTP;
     if (http !== undefined && http !== 'true' && http !== 'false') throw new CliError('CONFIG_INVALID', 'allowInsecureHttp must be true or false');
+    const show = process.env.GITEA_AXI_SHOW_SECRETS || undefined;
+    if (show !== undefined && show !== 'true' && show !== 'false') throw new CliError('CONFIG_INVALID', 'GITEA_AXI_SHOW_SECRETS must be true or false');
     profile = { origin: process.env.GITEA_AXI_ORIGIN, tokenOrigin: process.env.GITEA_AXI_TOKEN_ORIGIN, token,
-      allowInsecureHttp: http === 'true' };
+      allowInsecureHttp: http === 'true', ...(show === undefined ? {} : { showSecrets: show === 'true' }) };
   } else if (existsSync(path)) {
     const config = await readConfig(path);
     const names = Object.keys(config.profiles).filter(name => {
@@ -183,11 +357,19 @@ export async function credentials(override: string | undefined, allowHttp: boole
   } else if (override) {
     const origin = canonicalOrigin(override);
     if (origin.startsWith('http:') && !allowHttp) throw new CliError('USAGE', 'HTTP requires --allow-insecure-http for the explicit --origin', 2);
-    return { origin };
+    return { anonymous: origin };
   } else {
     throw new CliError('AUTH_REQUIRED', 'Select a configured profile or an explicit anonymous --origin');
   }
   validateProfile(profile);
+  return { profile, profileName, revision, ...(hostname ? { hostname } : {}), matchesHost };
+}
+
+export async function credentials(override: string | undefined, allowHttp: boolean, options: ProfileOptions = {}): Promise<{ origin: string; token?: string; profile?: string; source?: string; revision?: string; writes?: Profile['writes']; showSecrets?: boolean }> {
+  const selected = await selection(override, allowHttp, options);
+  if ('anonymous' in selected) return { origin: selected.anonymous };
+  const { profile, profileName, hostname, matchesHost } = selected;
+  let { revision } = selected;
   const origin = canonicalOrigin(profile.origin);
   if (hostname && !matchesHost(origin)) throw new CliError('AUTH_BINDING_MISMATCH', 'Selected profile does not match --hostname/GH_HOST');
   if (origin !== canonicalOrigin(profile.tokenOrigin) || (override && canonicalOrigin(override) !== origin)) {
@@ -202,8 +384,9 @@ export async function credentials(override: string | undefined, allowHttp: boole
     revision += ':' + String((await stat(profile.token.file, { bigint: true })).mtimeNs);
   }
   if (!token) throw new CliError('AUTH_REQUIRED', 'token reference is empty');
-  secrets.push(token);
+  registerSecret(token);
+  showVendorSecrets(profile.showSecrets);
   if (/[\r\n]/.test(token)) throw new CliError('CONFIG_INVALID', 'token must be a single line');
   return { origin, token, profile: profileName, revision, source: 'env' in profile.token ? 'env:' + profile.token.env : 'file:' + profile.token.file,
-    ...(profile.writes ? { writes: profile.writes } : {}) };
+    ...(profile.writes ? { writes: profile.writes } : {}), ...(profile.showSecrets === undefined ? {} : { showSecrets: profile.showSecrets }) };
 }

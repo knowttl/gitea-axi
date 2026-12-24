@@ -8,11 +8,18 @@ description: Read Gitea repository context and perform explicitly authorized rep
 Use `npx -y @knowttl/gitea-axi capabilities` to discover compatibility gaps and retained baseline IDs.
 Use `npx -y @knowttl/gitea-axi <command> --help` for flags and owned semantics.
 Select a configured credential profile; secrets are never accepted in arguments.
-Named writes require exact operation grants, preview and a bound confirmation.
+Named writes require exact operation grants with --allow-write, preview and a bound confirmation.
+A profile without a writes setting allows every write the command names. writes.allowWrites: false refuses every write, and a writes.operations list allows only its exact operations, for named and raw writes alike. A hosted run refuses allowWrites: true without an operations list.
 `api GET` is a read. `api` with `POST`, `PUT`, `PATCH` or `DELETE` is a write.
-Raw writes need no grant, preview or confirmation, but a hosted operation allow-list applies to them.
-Gitea decides which routes the account may use and its 401 or 403 is returned as `AUTH_REQUIRED` or `PERMISSION_DENIED`.
-Routes that create, return or reveal a credential, and unclassified routes, stay refused.
+Raw writes need no --allow-write, preview or confirmation, but the profile writes setting and a hosted operation allow-list apply to them.
+Gitea decides which routes the account may use and its 401 or 403 is returned as `AUTH_REQUIRED` or `PERMISSION_DENIED` with Gitea's reason, and the write changed nothing.
+A write that fails before it is handed to the network returns `WRITE_NOT_SENT` and changed nothing.
+Gitea's permissions decide user passwords and other admin user changes, SSH keys for another user, migrations, user Actions secrets and deleting an OAuth2 application, like any write. Signing keys and the GPG verification token are reads. Send their secrets only in protected --input. Hosted runs refuse these routes.
+Routes for the account's own access tokens, and unclassified routes, stay refused.
+Routes that return or set another party's secret, such as hooks, runner registration tokens, push mirrors and creating or updating an OAuth2 application, need showSecrets: true in the profile (GITEA_AXI_SHOW_SECRETS=true for an environment profile). OAuth2 application reads hide the client secret without it.
+Without showSecrets, token, password, secret and client_secret fields appear as [REDACTED] and the output adds secrets.hidden with the setting that shows them. A write preview always hides them. A hosted run without the setting hides token, password and secret as before and adds no notice.
+The stored token stays hidden in every form, including base64, base64url, slash-escaped and RFC 3986 percent forms, and access tokens, authorization values, private keys and JWTs stay hidden with showSecrets on.
+A binary download that contains a configured credential of 8 or more characters is withheld with `SECRET_IN_RESPONSE`. The scan cannot see a credential inside a compressed archive, such as zip or tar.gz, or inside an encrypted file.
 Set `GITEA_AXI_READ_ONLY` to `true`, `1`, `yes` or `on` (any case) to refuse otherwise allowed writes.
 Raw write bodies use JSON. Use named upload commands for attachments.
 After a global install, `gitea-axi setup hooks` registers local-only session context for Claude Code, Codex and OpenCode.

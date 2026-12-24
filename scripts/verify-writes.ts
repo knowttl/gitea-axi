@@ -215,10 +215,10 @@ try {
     const denyCases = [
       ['api', 'GET', 'repos/sample/demo/actions/runners/registration-token'],
       ['api', 'POST', 'unclassified'],
-      ['api', 'POST', 'admin/users', '--raw-field', 'username=synthetic'],
       ['issue', 'create', ...selected, '--title', 'Denied', '--preview'],
     ];
     for (const args of denyCases) expect('Read-only refusal ' + args.join(' '), (await invoke(args, 1)).error.code, 'READ_ONLY');
+    expect('Hosted credential write refusal', (await invoke(['api', 'POST', 'admin/users', '--raw-field', 'username=synthetic'], 1, { GITEA_AXI_HOSTED: '1' })).error.code, 'READ_ONLY');
     expect('Refusals dispatch no effects', applied, before);
     const beforeEncoded = requests.length;
     const encoded = ['api', 'GET', 'repos/sample/demo%2Factions%2Frunners%2Fregistration-token'];

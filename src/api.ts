@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Ajv } from 'ajv';
 import { CliError } from './error.js';
-import { bytesContainSecret } from './credentials.js';
+import { bytesContainSecret, hostedCall, vendorSecretsVisible } from './credentials.js';
 import type { Client } from './transport.js';
 
 export type Row = Record<string, unknown>;
@@ -51,7 +51,36 @@ export function object(value: unknown): Row {
   return value as Row;
 }
 
-export function effectFor(method: string, path: string) {
+// These routes return or set another party's secret, so they follow showSecrets.
+// Routes for the account's own access tokens stay refused.
+const vendorSecretOperations = new Set(['userGetOauth2Application', 'userGetOAuth2Application', 'userCreateOAuth2Application', 'userUpdateOAuth2Application', 'adminListHooks', 'adminCreateHook', 'adminGetHook', 'adminEditHook',
+  'orgListHooks', 'orgCreateHook', 'orgGetHook', 'orgEditHook', 'repoListHooks', 'repoCreateHook', 'repoGetHook', 'repoEditHook',
+  'userListHooks', 'userCreateHook', 'userGetHook', 'userEditHook', 'adminGetRunnerRegistrationToken', 'orgGetRunnerRegistrationToken',
+  'repoGetRunnerRegistrationToken', 'userGetRunnerRegistrationToken', 'repoAddPushMirror']);
+// Outside hosted runs these set a credential without returning one, or return public text, so Gitea's permissions decide.
+const ordinaryCredentialRoutes = new Map([['adminCreateUser', 'write'], ['adminEditUser', 'write'], ['adminCreatePublicKey', 'write'],
+  ['repoMigrate', 'write'], ['updateUserSecret', 'write'], ['deleteUserSecret', 'write'],
+  ['getSigningKey', 'read'], ['repoSigningKey', 'read'], ['getVerificationToken', 'read'],
+  ['userGetOauth2Application', 'read'], ['userGetOAuth2Application', 'read']]);
+export const vendorSecretRouteHint = 'Routes that return or set another party\'s secret, such as hook secrets, runner registration tokens, push mirror passwords and OAuth2 client secrets, ' +
+  'need showSecrets: true in the profile, or GITEA_AXI_SHOW_SECRETS=true for an environment profile.';
+
+export function effectFor(method: string, path: string, vendorSecrets = vendorSecretsVisible()) {
+  const route = classifiedRoute(method, path);
+  const ordinary = route?.effect === 'credential' && !hostedCall() ? ordinaryCredentialRoutes.get(route.operation) : undefined;
+  if (ordinary) return { ...route!, effect: ordinary };
+  return route?.effect === 'credential' && vendorSecrets && vendorSecretOperations.has(route.operation) ?
+    { ...route, effect: method === 'GET' ? 'read' : 'write' } : route;
+}
+
+export function vendorSecretRoute(input: string, method = 'GET') {
+  try {
+    const path = rawPath(input, method, true).path.split('?')[0]!;
+    return effectFor(method, path, false)?.effect === 'credential';
+  } catch { return false; }
+}
+
+function classifiedRoute(method: string, path: string) {
   path = canonicalPath(path);
   return routes.find(route => route.method === method && new RegExp('^' + route.path.split(/(\{[^}]+\})/).map(part => {
     if (/^\{[^}]+\}$/.test(part)) return route.multiSegmentParameters?.includes(part.slice(1, -1)) ? '[^/]+(?:/[^/]+)*' : '[^/]+';
@@ -64,7 +93,7 @@ export function canonicalPath(path: string): string {
   if (/%(?:2f|5c)/i.test(pathname)) throw new CliError('READ_ONLY', 'Encoded route separators are refused');
   let decoded: string;
   try { decoded = decodeURIComponent(pathname); } catch { throw new CliError('USAGE', 'Malformed API path', 2); }
-  return decoded.split('/').map(encodeURIComponent).join('/');
+  return decoded.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1').split('/').map(encodeURIComponent).join('/');
 }
 
 export function validatePayload(method: string, path: string, payload: unknown) {
@@ -86,8 +115,8 @@ export function validatePayload(method: string, path: string, payload: unknown) 
   return route;
 }
 
-export function routeFor(path: string) {
-  const route = effectFor('GET', path);
+export function routeFor(path: string, vendorSecrets = vendorSecretsVisible()) {
+  const route = effectFor('GET', path, vendorSecrets);
   if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Routes that return a credential are refused');
   if (!route || route.effect !== 'read') throw new CliError('READ_ONLY', 'Only classified reads are available');
   return route;
@@ -110,7 +139,7 @@ export function validate(path: string, value: unknown): unknown {
   return value;
 }
 
-export function rawPath(input: string, method = 'GET') {
+export function rawPath(input: string, method = 'GET', vendorSecrets = vendorSecretsVisible()) {
   if (/^[a-z]+:/i.test(input) || input.startsWith('//') || input.includes('#')) throw new CliError('USAGE', 'Use a relative API path without traversal', 2);
   const separator = input.indexOf('?');
   const pathname = canonicalPath(separator < 0 ? input : input.slice(0, separator));
@@ -123,13 +152,13 @@ export function rawPath(input: string, method = 'GET') {
   const path = pathname === '/swagger.v1.json' ? pathname : pathname?.startsWith('/api/v1/') ? pathname : '/api/v1/' + pathname?.replace(/^\//, '');
   const requestPath = path + (query ? '?' + query : '');
   if (method === 'GET') {
-    const route = path === '/swagger.v1.json' ? undefined : routeFor(path);
+    const route = path === '/swagger.v1.json' ? undefined : routeFor(path, vendorSecrets);
     return { path: requestPath, sensitive: false, ...(route?.body ? { body: route.body } : {}) };
   }
-  const route = effectFor(method, path);
+  const route = effectFor(method, path, vendorSecrets);
   if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Routes that create or return a credential are refused');
   if (route?.effect !== 'write') throw new CliError('READ_ONLY', 'Unclassified API route');
-  return { path: requestPath, operation: route.operation, sensitive: ['updateRepoSecret', 'deleteRepoSecret', 'updateOrgSecret', 'deleteOrgSecret'].includes(route.operation) };
+  return { path: requestPath, operation: route.operation, sensitive: ['updateRepoSecret', 'deleteRepoSecret', 'updateOrgSecret', 'deleteOrgSecret', 'updateUserSecret', 'deleteUserSecret'].includes(route.operation) };
 }
 
 export async function read(client: Client, path: string, signal?: AbortSignal): Promise<unknown> {

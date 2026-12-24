@@ -372,13 +372,14 @@ try {
     assert.equal((await invoke(['api', 'POST', base + '/contents/src/main.ts', '--field', 'content=eA=='], 1, {}, false)).error.code, 'READ_ONLY');
     assert.equal(requests.length, beforePathRefusals);
     const before = requests.length;
+    // Hosted runs keep these refusals exactly. Outside them Gitea decides the credential writes and OAuth2 reads.
     for (const path of ['user/applications/oauth2/1', 'repos/o/r/hooks/1', 'admin/hooks', 'admin/runners/registration-token']) {
-      const refusal = await invoke(['api', path], 1);
+      const refusal = await invoke(['api', path], 1, { GITEA_AXI_HOSTED: '1' });
       assert.equal(refusal.error.code, 'READ_ONLY');
       assert.match(refusal.error.reason, /Routes that return a credential are refused/);
     }
     for (const args of [['api', 'POST', 'admin/users', '--raw-field', 'username=synthetic'], ['api', 'POST', 'admin/users/sample/keys', '--raw-field', 'title=synthetic']]) {
-      assert.match((await invoke(args, 1)).error.reason, /Routes that create or return a credential are refused/);
+      assert.match((await invoke(args, 1, { GITEA_AXI_HOSTED: '1' })).error.reason, /Routes that create or return a credential are refused/);
     }
     assert.equal(requests.length, before);
     // Gitea's site-admin check decides administrative routes, and its refusal is passed on.
