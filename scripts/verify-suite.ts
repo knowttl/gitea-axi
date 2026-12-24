@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareVerificationPackage, denyNetworkOption, verificationTarballEnv } from './verification-package.ts';
 import { verifyPackage } from './verify-package.ts';
+import './test-dispatch.ts';
 
 const entry = fileURLToPath(new URL('verify.ts', import.meta.url));
 const scratch = await mkdtemp(join(tmpdir(), 'gitea-axi-package-'));
