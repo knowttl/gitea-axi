@@ -155,6 +155,17 @@ try {
   assert.ok((await invoke([...refused, '--preview'], 0, alone, aloneEnv)).value.confirmation, 'Outside hosted runs a refused write can be repeated');
   assert.match((await invoke(['api', 'POST', 'repos/sample/demo/issues', '--raw-field', 'title=refuse 403 json'], 1, plain, hostedWrites)).value.error.reason, new RegExp(vendor));
 
+  // A raw write with thousands of secret fields is sent at once. 0.2.1 needed a minute here, so hosts stopped it before it sent anything.
+  const many = Array.from({ length: 4_000 }, (_, index) => ({ token: 'many-value-' + String(index).padStart(6, '0') })), manyBody = join(plain, 'many.json');
+  await writeFile(manyBody, JSON.stringify({ title: 'CONTROL ' + many[2_718]!.token + ' END', rows: many }), { mode: 0o600 });
+  const beforeMany = written.length, start = performance.now();
+  const manyResult = await invoke(['api', 'POST', 'repos/sample/demo/issues', '--input', manyBody], 0, plain, hostedWrites);
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed < 20_000, `A raw write with ${many.length} secret fields took ${Math.round(elapsed)} ms`);
+  assert.equal(written.length, beforeMany + 1);
+  assert.match(manyResult.text, /CONTROL \[REDACTED\] END/);
+  assert.equal(manyResult.text.includes('many-value-'), false, 'A sent secret value stays hidden');
+
   // Refusals through the CLI, before anything is sent.
   const everything = { GITEA_AXI_HOST_WRITE_OPERATIONS: 'adminRenameUser,adminEditUser,adminCreateHook' }, writes = { allowWrites: true, operations: ['adminRenameUser', 'adminEditUser', 'adminCreateHook'] };
   const shown = await home({ showSecrets: true, writes }), notShown = await home({ showSecrets: false, writes });
