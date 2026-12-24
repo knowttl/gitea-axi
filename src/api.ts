@@ -6,7 +6,8 @@ import type { Client } from './transport.js';
 
 export type Row = Record<string, unknown>;
 const vendor = JSON.parse(readFileSync(new URL('../schemas/vendor.json', import.meta.url), 'utf8'));
-const routes: { path: string; method: string; operation: string; effect: string; body?: 'bytes'; paginated: boolean; multiSegmentParameters?: string[]; integerParameters: string[]; schema: object | null; requestSchema: object | null }[] = JSON.parse(readFileSync(new URL('../generated/routes.json', import.meta.url), 'utf8'));
+type Route = { path: string; method: string; operation: string; effect: string; body?: 'bytes'; paginated: boolean; multiSegmentParameters?: string[]; integerParameters: string[]; schema: object | null; requestSchema: object | null };
+const routes: Route[] = JSON.parse(readFileSync(new URL('../generated/routes.json', import.meta.url), 'utf8'));
 routes.sort((a, b) => b.path.replace(/\{[^}]+\}/g, '').length - a.path.replace(/\{[^}]+\}/g, '').length);
 const required: Record<string, string[]> = {
   Issue: ['id', 'number', 'title', 'state'], PullRequest: ['id', 'number', 'title', 'state', 'head', 'base'],
@@ -65,8 +66,12 @@ const ordinaryCredentialRoutes = new Map([['adminCreateUser', 'write'], ['adminE
 export const vendorSecretRouteHint = 'Routes that return or set another party\'s secret, such as hook secrets, runner registration tokens, push mirror passwords and OAuth2 client secrets, ' +
   'need showSecrets: true in the profile, or GITEA_AXI_SHOW_SECRETS=true for an environment profile.';
 
+// 0.1 refused these routes in every run. A hosted run still does, whatever showSecrets says, because its host decides on new access.
+const hostedRefusal = (route: Route) => route.path.startsWith('/api/v1/admin/') ? 'admin' : route.body && route.effect === 'read' ? 'download' : undefined;
 export function effectFor(method: string, path: string, vendorSecrets = vendorSecretsVisible()) {
   const route = classifiedRoute(method, path);
+  const closed = route && hostedCall() ? hostedRefusal(route) : undefined;
+  if (route && closed) return { ...route, effect: closed };
   const ordinary = route?.effect === 'credential' && !hostedCall() ? ordinaryCredentialRoutes.get(route.operation) : undefined;
   if (ordinary) return { ...route!, effect: ordinary };
   return route?.effect === 'credential' && vendorSecrets && vendorSecretOperations.has(route.operation) ?
@@ -93,7 +98,9 @@ export function canonicalPath(path: string): string {
   if (/%(?:2f|5c)/i.test(pathname)) throw new CliError('READ_ONLY', 'Encoded route separators are refused');
   let decoded: string;
   try { decoded = decodeURIComponent(pathname); } catch { throw new CliError('USAGE', 'Malformed API path', 2); }
-  return decoded.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1').split('/').map(encodeURIComponent).join('/');
+  // A hosted run matches and sends the path as written, as in 0.1, so other spellings of a route stay unclassified.
+  if (!hostedCall()) decoded = decoded.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
+  return decoded.split('/').map(encodeURIComponent).join('/');
 }
 
 export function validatePayload(method: string, path: string, payload: unknown) {
@@ -117,6 +124,8 @@ export function validatePayload(method: string, path: string, payload: unknown) 
 
 export function routeFor(path: string, vendorSecrets = vendorSecretsVisible()) {
   const route = effectFor('GET', path, vendorSecrets);
+  if (route?.effect === 'admin') throw new CliError('READ_ONLY', 'Administrative API routes are refused; only metadata reads are available');
+  if (route?.effect === 'download') throw new CliError('READ_ONLY', 'Text and binary download routes are refused; only JSON metadata reads are available');
   if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Routes that return a credential are refused');
   if (!route || route.effect !== 'read') throw new CliError('READ_ONLY', 'Only classified reads are available');
   return route;
@@ -156,6 +165,7 @@ export function rawPath(input: string, method = 'GET', vendorSecrets = vendorSec
     return { path: requestPath, sensitive: false, ...(route?.body ? { body: route.body } : {}) };
   }
   const route = effectFor(method, path, vendorSecrets);
+  if (route?.effect === 'admin') throw new CliError('READ_ONLY', 'Administrative API routes are refused');
   if (route?.effect === 'credential') throw new CliError('READ_ONLY', 'Routes that create or return a credential are refused');
   if (route?.effect !== 'write') throw new CliError('READ_ONLY', 'Unclassified API route');
   return { path: requestPath, operation: route.operation, sensitive: ['updateRepoSecret', 'deleteRepoSecret', 'updateOrgSecret', 'deleteOrgSecret', 'updateUserSecret', 'deleteUserSecret'].includes(route.operation) };

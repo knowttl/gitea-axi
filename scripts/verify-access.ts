@@ -244,7 +244,7 @@ try {
     const before = requests.length;
     for (const [method, path, extra] of ordinary.filter(([, path]) => !path.includes('oauth2'))) {
       assert.deepEqual((await invoke(['api', method, path, ...extra], 1, hostedEnv)).error,
-        { code: 'READ_ONLY', operation: 'api', reason: 'Routes that create or return a credential are refused' }, 'hosted ' + method + ' ' + path);
+        { code: 'READ_ONLY', operation: 'api', reason: path.startsWith('admin/') ? 'Administrative API routes are refused' : 'Routes that create or return a credential are refused' }, 'hosted ' + method + ' ' + path);
     }
     for (const path of ['signing-key.gpg', 'user/gpg_key_token']) {
       assert.deepEqual((await invoke(['api', path], 1, hostedEnv)).error, { code: 'READ_ONLY', operation: 'api', reason: 'Routes that return a credential are refused' }, 'hosted ' + path);
