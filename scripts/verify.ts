@@ -24,6 +24,10 @@ if (args.length === 2 && args[0] === '--task') {
 assert.deepEqual(args, ['--task', 'S1.1'], 'Select exactly --task S1.1; missing or empty scenario selection fails');
 
 const { verifyCore } = await import('./verify-core.ts');
+let ranCoreChecks = false;
 await verifyCore(async run => {
+  assert(!ranCoreChecks, 'S1.1 requested the core checks more than once');
+  ranCoreChecks = true;
   for (const name of coreChecks) await run(process.execPath, ['scripts/' + name]);
 });
+assert(ranCoreChecks, 'S1.1 skipped the core checks');
